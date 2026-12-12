@@ -46,6 +46,10 @@ struct Running {
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
+/// The WireGuard app's socket, as the last packet came from it: Madeira hands it to its
+/// JIT helper, whose own responder starts the next session there at once.
+static LAST_PEER: Mutex<Option<SocketAddr>> = Mutex::new(None);
+
 fn key32(text: &str) -> Option<[u8; 32]> {
     let bytes = STANDARD.decode(text).ok()?;
     <[u8; 32]>::try_from(bytes.as_slice()).ok()
@@ -57,13 +61,23 @@ fn send(socket: &UdpSocket, bytes: &[u8], to: SocketAddr) {
     }
 }
 
-fn serve(socket: UdpSocket, stop: Arc<AtomicBool>, alive: Arc<AtomicBool>, mut tunnel: Tunn) {
+fn serve(socket: UdpSocket, stop: Arc<AtomicBool>, alive: Arc<AtomicBool>, mut tunnel: Tunn,
+         initiate: Option<SocketAddr>) {
     let mut failures = 0u32;
     let mut inbound = [0u8; 2048];
     let mut plain = [0u8; 2176];
     let mut outbound = [0u8; 2176];
     let mut packets: u64 = 0;
-    let mut peer: Option<SocketAddr> = None;
+    let mut peer: Option<SocketAddr> = initiate;
+    // A new responder for a tunnel whose session is with an earlier one (Madeira before
+    // its JIT helper took over): the WireGuard app would wait up to 15 s before it shakes
+    // hands again, so this side starts the handshake itself.
+    if let Some(to) = initiate {
+        if let TunnResult::WriteToNetwork(b) = tunnel.format_handshake_initiation(&mut outbound, true) {
+            send(&socket, b, to);
+            eprintln!("[jit-wg] handshake sent to {to}");
+        }
+    }
     while !stop.load(Ordering::Relaxed) {
         let (size, from) = match socket.recv_from(&mut inbound) {
             Ok(got) => got,
@@ -85,6 +99,9 @@ fn serve(socket: UdpSocket, stop: Arc<AtomicBool>, alive: Arc<AtomicBool>, mut t
             }
         };
         failures = 0;
+        if peer != Some(from) {
+            *LAST_PEER.lock().unwrap_or_else(|e| e.into_inner()) = Some(from);
+        }
         peer = Some(from);
         match tunnel.decapsulate(Some(from.ip()), &inbound[..size], &mut plain) {
             TunnResult::WriteToNetwork(b) => {
@@ -126,6 +143,38 @@ fn serve(socket: UdpSocket, stop: Arc<AtomicBool>, alive: Arc<AtomicBool>, mut t
 /// -4: the thread could not start.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn madeira_wg_loopback_start(bind: *const c_char) -> c_int {
+    unsafe { start(bind, None) }
+}
+
+/// As madeira_wg_loopback_start, then a handshake to `peer` ("127.0.0.1:port", the
+/// WireGuard app's socket from madeira_wg_loopback_peer); NULL or "" = none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn madeira_wg_loopback_start_to(bind: *const c_char, peer: *const c_char) -> c_int {
+    let initiate = if peer.is_null() {
+        None
+    } else {
+        (unsafe { CStr::from_ptr(peer) }).to_str().ok().and_then(|t| t.parse::<SocketAddr>().ok())
+    };
+    unsafe { start(bind, initiate) }
+}
+
+/// Writes the WireGuard app's last socket ("127.0.0.1:port", NUL-terminated) to `buf`;
+/// its length, or -1 when none was seen or `len` is too small.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn madeira_wg_loopback_peer(buf: *mut c_char, len: usize) -> c_int {
+    let Some(peer) = *LAST_PEER.lock().unwrap_or_else(|e| e.into_inner()) else { return -1 };
+    let text = peer.to_string();
+    if buf.is_null() || text.len() + 1 > len {
+        return -1;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, text.len());
+        *buf.add(text.len()) = 0;
+    }
+    text.len() as c_int
+}
+
+unsafe fn start(bind: *const c_char, initiate: Option<SocketAddr>) -> c_int {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     if running.is_some() {
         return 0;
@@ -151,7 +200,7 @@ pub unsafe extern "C" fn madeira_wg_loopback_start(bind: *const c_char) -> c_int
     let alive_flag = alive.clone();
     let thread = match std::thread::Builder::new()
         .name("madeira-wg-loopback".into())
-        .spawn(move || serve(socket, flag, alive_flag, tunnel))
+        .spawn(move || serve(socket, flag, alive_flag, tunnel, initiate))
     {
         Ok(t) => t,
         Err(_) => return -4,
@@ -230,9 +279,47 @@ mod tests {
                 _ => {}
             }
         }
-        madeira_wg_loopback_stop();
         let p = reflected.expect("no packet came back");
         assert_eq!(&p[12..16], &[10, 7, 0, 1]);
         assert_eq!(&p[16..20], &[10, 7, 0, 10]);
+
+        // Hand over to a new responder, as Madeira does to its JIT helper: it shakes hands
+        // with the client's socket itself, and the client's next packet comes back.
+        let mut name = [0 as c_char; 64];
+        let n = unsafe { madeira_wg_loopback_peer(name.as_mut_ptr(), name.len()) };
+        assert!(n > 0);
+        let seen = unsafe { CStr::from_ptr(name.as_ptr()) }.to_str().unwrap().to_string();
+        assert_eq!(seen, sock.local_addr().unwrap().to_string());
+        madeira_wg_loopback_stop();
+        let peer_name = std::ffi::CString::new(seen).unwrap();
+        assert_eq!(unsafe { madeira_wg_loopback_start_to(bind.as_ptr(), peer_name.as_ptr()) }, 0);
+        let n = sock.recv(&mut got).expect("no handshake from the new responder");
+        match client.decapsulate(None, &got[..n], &mut inb) {
+            TunnResult::WriteToNetwork(b) => { sock.send(b).unwrap(); }
+            other => panic!("unexpected {:?}", std::mem::discriminant(&other)),
+        }
+        loop {
+            match client.decapsulate(None, &[], &mut inb) {
+                TunnResult::WriteToNetwork(b) => { sock.send(b).unwrap(); }
+                _ => break,
+            }
+        }
+        // The initiator's keepalive confirms the session; only then does the client
+        // (the responder of this handshake) send on it.
+        let n = sock.recv(&mut got).expect("no keepalive from the new responder");
+        let _ = client.decapsulate(None, &got[..n], &mut inb);
+        let mut again = None;
+        if let TunnResult::WriteToNetwork(b) = client.encapsulate(&ip, &mut out) { sock.send(b).unwrap(); }
+        for _ in 0..10 {
+            let n = match sock.recv(&mut got) { Ok(n) => n, Err(_) => break };
+            match client.decapsulate(None, &got[..n], &mut inb) {
+                TunnResult::WriteToTunnelV4(p, _) => { again = Some(p.to_vec()); break; }
+                TunnResult::WriteToNetwork(b) => { sock.send(b).unwrap(); }
+                _ => {}
+            }
+        }
+        madeira_wg_loopback_stop();
+        let p = again.expect("no packet came back from the new responder");
+        assert_eq!(&p[12..16], &[10, 7, 0, 1]);
     }
 }

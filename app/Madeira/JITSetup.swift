@@ -435,9 +435,12 @@ final class JITCoordinator: ObservableObject {
         status = L("Starting Madeira's JIT helper…")
         var readinessTimer: Timer?
         var readinessFinished = false
+        var enableRequest = MadeiraJITRequest.enable(targetPID: getpid(), pairingData: pairing,
+                                                     scriptBase64: script.base64EncodedString())
+        // The debugger stops Madeira while it attaches: the helper answers the tunnel.
+        enableRequest.wgPeer = WireGuardLoopback.handOff()
         MadeiraBuiltInJIT.send(
-            .enable(targetPID: getpid(), pairingData: pairing,
-                    scriptBase64: script.base64EncodedString()),
+            enableRequest,
             started: { [weak self] in
                 self?.status = L("Waiting for Madeira's JIT helper to attach…")
                 readinessTimer = StikJITHelper.waitForDebugger { [weak self] result in
@@ -455,6 +458,10 @@ final class JITCoordinator: ObservableObject {
                 }
             },
             completion: { [weak self] result in
+                // The helper has ended and let go of the tunnel's port.
+                if enableRequest.wgPeer != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { WireGuardLoopback.ensure() }
+                }
                 switch result {
                 case .success(let response):
                     self?.txmPresent = response.txmPresent

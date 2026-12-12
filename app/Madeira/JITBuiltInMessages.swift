@@ -20,6 +20,12 @@ struct MadeiraJITRequest: Codable, Sendable {
     let targetPID: Int32?
     let pairingData: Data?
     let scriptBase64: String?
+    /// The built-in WireGuard loopback (build/rppairing-ios/src/loopback.rs): the
+    /// WireGuard app's socket, "127.0.0.1:port", when Madeira answered its Loopback
+    /// profile and handed it to the helper for this request. Attaching the debugger
+    /// stops every thread of Madeira, so the helper's own process must answer the
+    /// tunnel the debugger's traffic runs through.
+    var wgPeer: String? = nil
 
     static func prepare(pairingData: Data) -> MadeiraJITRequest {
         MadeiraJITRequest(operation: .prepare, targetPID: nil,

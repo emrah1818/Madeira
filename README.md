@@ -3,14 +3,28 @@
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/4t5mNjwCn7"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2F4t5mNjwCn7%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&suffix=%20members&label=Discord&logo=discord&logoColor=white&color=5865F2&style=for-the-badge" alt="Join the Madeira Discord"></a>
-  &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/willfaust/Madeira/releases"><img src="https://img.shields.io/github/v/release/willfaust/Madeira?label=Release&style=for-the-badge&color=brightgreen" alt="Latest release"></a>
-  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/emrah1818/Madeira/releases/tag/v0.2.001"><img src="https://img.shields.io/badge/Version-0.2.001-brightgreen?style=for-the-badge" alt="Version 0.2.001"></a>
+  &nbsp;
+  <a href="#this-version-madeira-0-2-001"><img src="https://img.shields.io/badge/Device-iPad%20Air%2011%E2%80%B3%20M3-blue?style=for-the-badge&logo=apple" alt="iPad Air 11-inch M3"></a>
+  &nbsp;
+  <a href="games/digimon-story-time-stranger/README.md"><img src="https://img.shields.io/badge/Game-Digimon%20Story%20Time%20Stranger-orange?style=for-the-badge" alt="Digimon Story Time Stranger"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa"><img src="https://img.shields.io/badge/Download-Madeira.ipa-brightgreen?style=for-the-badge&logo=github" alt="Download Madeira.ipa"></a>
+  &nbsp;
+  <a href="https://github.com/willfaust/Madeira"><img src="https://img.shields.io/badge/Upstream-willfaust%2FMadeira-lightgrey?style=for-the-badge&logo=github" alt="Upstream: willfaust/Madeira"></a>
+  &nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-yellow?style=for-the-badge" alt="License: GPL-3.0-or-later"></a>
 </p>
 
-Madeira runs Windows PC games on an iPhone, with no jailbreak. Games run as they
+<p align="center"><b>English</b> · <a href="#deutsch">Deutsch</a></p>
+
+**Madeira 0.2.001** is a build of [Madeira](https://github.com/willfaust/Madeira)
+for the **iPad Air 11" (M3)**. It has JIT built in (no LocalDevVPN, no second
+window), and it runs **Digimon Story Time Stranger** full screen in the iPad's
+own aspect ratio. Everything was set up on the iPad alone, without a PC or Mac.
+
+Madeira runs Windows PC games on iPhone and iPad, with no jailbreak. Games run as they
 are, unmodified, inside a single iOS app.
 
 > [!NOTE]
@@ -18,15 +32,65 @@ are, unmodified, inside a single iOS app.
 > but performance and compatibility vary from game to game, and things change
 > quickly. Expect rough edges.
 
-## Diese Version (emrah1818/Madeira 0.2.001)
+<a id="this-version-madeira-0-2-001"></a>
+## This version: Madeira 0.2.001
 
-Das ist eine angepasste Version von [willfaust/Madeira](https://github.com/willfaust/Madeira). Getestet ist sie auf einem iPad Air 11" (M3), eingerichtet ganz ohne PC oder Mac.
+| | |
+|---|---|
+| **Version** | 0.2.001 ([release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Tested on** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
+| **Game** | Digimon Story Time Stranger (Steam 1984270) |
+| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (in the [release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
 
-- **JIT ohne LocalDevVPN und ohne zweites Fenster:** Madeira ist selbst die Gegenstelle des WireGuard-Profils „Loopback“. Dafür einfach WireGuard einschalten und dann **JIT aktivieren** tippen. Während der Debugger sich anhängt, übernimmt der JIT-Helfer die Verbindung. Abschalten: `env.MADEIRA_WG_LOOPBACK = 0`. Der Code steht in `build/rppairing-ios/src/loopback.rs`.
-- **Gemeldeter Arbeitsspeicher:** `totalphys` kann den Wert für Windows-Spiele jetzt auch erhöhen. Mit `avail-phys-floor-mb` lässt sich ein Mindestwert für den freien Speicher festlegen.
-- **Digimon Story Time Stranger** läuft auf dem iPad: Speicher-Anzeige und Seitenverhältnis-Fix sorgen für Vollbild im iPad-Format ohne Balken. Alles dazu steht in [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
+### What this version can do
 
-Download: [Releases](https://github.com/emrah1818/Madeira/releases). Die neueste Version liegt immer unter `releases/download/latest/Madeira.ipa`.
+- **Built-in JIT over WireGuard.** Madeira itself answers the WireGuard
+  "Loopback" profile (client `10.7.0.10`, endpoint `127.0.0.1:51820`), so no
+  LocalDevVPN and no second app window are needed: turn on WireGuard, open
+  Madeira, tap **Enable JIT**. While the debugger attaches (which pauses
+  Madeira), the JIT helper extension takes over the tunnel and hands it back
+  afterwards, so the app no longer freezes. Code: `build/rppairing-ios/src/loopback.rs`.
+  To turn it off: `env.MADEIRA_WG_LOOPBACK = 0`.
+- **Reported memory.** `totalphys` in a game's config can now *raise* the RAM
+  Windows games see (before, it could only lower it), and `avail-phys-floor-mb`
+  sets a minimum for the free memory they see.
+- **Digimon Story Time Stranger kit** (`dinput8.dll` with source):
+  - fixes *"Insufficient memory or disk space"* at start by reporting 16 GB RAM to the game;
+  - **aspect ratio fix:** the in-game **1280 x 800** option renders at **1152 × 800**,
+    the iPad Air 11" format (59:41). No black bars, no stretching (Vert+),
+    HUD placed correctly, no cinema bars in cutscenes. Based on *DSTS-ResPatcher 1.3*,
+    applied in memory; the game's EXE is not changed.
+
+  Setup: [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
+
+### Screenshots and performance
+
+Measured on the iPad Air 11" (M3) with Madeira's performance overlay. Render
+resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
+
+| | |
+|---|---|
+| ![Field: underwater ruins](docs/assets/screenshots/dsts-field.jpg) **Field** (heavy area): **15 FPS**, 65.5 ms, CPU 19 %, GPU 98 %, **5838 MB** | ![Battle](docs/assets/screenshots/dsts-battle.jpg) **Battle:** **29 FPS**, 34.6 ms, CPU 30 %, GPU 83 %, **6517 MB** |
+| ![Digimon status menu](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon menu:** **60 FPS**, 16.7 ms, CPU 18 %, GPU 89 %, **5824 MB** | ![System menu](docs/assets/screenshots/dsts-system-menu.jpg) **System menu:** **60 FPS**, 16.7 ms, CPU 16 %, GPU 73 %, **5817 MB** |
+
+- **Menus:** 60 FPS. **Battles and most of the field:** about 30 FPS. Heavy
+  areas drop to about 15 FPS; there the GPU is the limit (98 %), not the CPU.
+- **Memory:** Madeira uses about **5.8 to 6.5 GB** of the iPad's 8 GB.
+- **Heat:** the iPad runs *Hot* during play. Playing while charging works; if
+  memory runs short, turn off MSAA and TAA first.
+
+### Quick start (iPad, no computer)
+
+1. Install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) with the
+   Loopback profile, and sideload [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa)
+   with SideStore (free Apple IDs: re-sign every 7 days; games and saves are kept).
+2. Turn WireGuard on, open Madeira and tap **Enable JIT**.
+3. For Digimon: copy `dinput8.dll` into the game folder and use the settings in
+   the [game's guide](games/digimon-story-time-stranger/README.md)
+   (large memory reservations on, `totalphys = 16384`, `pool-split = 1`,
+   in-game 1280 x 800).
+
+The rest of this README describes Madeira in general (upstream).
 
 ## How it works
 
@@ -201,3 +265,88 @@ by Mattias Jansson, [StikDebug](https://github.com/StikDebug/StikDebug),
 <p align="center">
   <a href="https://discord.gg/4t5mNjwCn7"><b>Join the community on Discord</b></a>
 </p>
+
+---
+
+<a id="deutsch"></a>
+## Deutsch
+
+<p align="center"><a href="#this-version-madeira-0-2-001">English</a> · <b>Deutsch</b></p>
+
+**Madeira 0.2.001** ist eine Version von [Madeira](https://github.com/willfaust/Madeira)
+für das **iPad Air 11" (M3)**. JIT ist eingebaut (ohne LocalDevVPN, ohne zweites
+Fenster), und **Digimon Story Time Stranger** läuft im Vollbild im Seitenverhältnis
+des iPads. Eingerichtet wurde alles nur auf dem iPad, ohne PC oder Mac.
+
+Madeira startet Windows-PC-Spiele auf iPhone und iPad, ohne Jailbreak. Die Spiele
+laufen unverändert in einer einzigen iOS-App.
+
+| | |
+|---|---|
+| **Version** | 0.2.001 ([Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Getestet auf** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
+| **Spiel** | Digimon Story Time Stranger (Steam 1984270) |
+| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (im [Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+
+### Was diese Version kann
+
+- **JIT über WireGuard, in die App eingebaut.** Madeira ist selbst die Gegenstelle
+  des WireGuard-Profils „Loopback“ (Client `10.7.0.10`, Endpoint `127.0.0.1:51820`).
+  LocalDevVPN und ein zweites Fenster braucht es nicht mehr: WireGuard einschalten,
+  Madeira öffnen, **JIT aktivieren** tippen. Während sich der Debugger anhängt (und
+  Madeira dabei anhält), übernimmt der JIT-Helfer die Verbindung und gibt sie danach
+  zurück. Die App friert deshalb nicht mehr ein. Code: `build/rppairing-ios/src/loopback.rs`.
+  Abschalten: `env.MADEIRA_WG_LOOPBACK = 0`.
+- **Gemeldeter Arbeitsspeicher.** `totalphys` in der Config eines Spiels kann den
+  RAM, den Windows-Spiele sehen, jetzt auch *erhöhen* (vorher nur senken).
+  `avail-phys-floor-mb` legt einen Mindestwert für den freien Speicher fest.
+- **Digimon-Story-Time-Stranger-Paket** (`dinput8.dll` mit Quellcode):
+  - behebt *„Insufficient memory or disk space“* beim Start, indem es dem Spiel 16 GB RAM meldet;
+  - **Seitenverhältnis-Fix:** Die Spieloption **1280 x 800** rendert in **1152 × 800**,
+    dem Format des iPad Air 11" (59:41). Keine schwarzen Balken, nichts verzerrt
+    (Vert+), HUD richtig platziert, keine Kino-Balken in Zwischensequenzen.
+    Grundlage ist der *DSTS-ResPatcher 1.3*, angewendet im Speicher; die EXE des
+    Spiels bleibt unverändert.
+
+  Einrichtung: [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
+
+### Screenshots und Leistung
+
+Gemessen auf dem iPad Air 11" (M3) mit Madeiras Leistungsanzeige.
+Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *native, Fit*.
+
+| | |
+|---|---|
+| ![Feld: Unterwasser-Ruinen](docs/assets/screenshots/dsts-field.jpg) **Feld** (aufwendige Gegend): **15 FPS**, 65,5 ms, CPU 19 %, GPU 98 %, **5838 MB** | ![Kampf](docs/assets/screenshots/dsts-battle.jpg) **Kampf:** **29 FPS**, 34,6 ms, CPU 30 %, GPU 83 %, **6517 MB** |
+| ![Digimon-Menü](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon-Menü:** **60 FPS**, 16,7 ms, CPU 18 %, GPU 89 %, **5824 MB** | ![Systemmenü](docs/assets/screenshots/dsts-system-menu.jpg) **Systemmenü:** **60 FPS**, 16,7 ms, CPU 16 %, GPU 73 %, **5817 MB** |
+
+- **Menüs:** 60 FPS. **Kämpfe und der Großteil des Felds:** etwa 30 FPS. In
+  aufwendigen Gegenden geht es auf etwa 15 FPS herunter; dort bremst die GPU
+  (98 %), nicht die CPU.
+- **Speicher:** Madeira belegt etwa **5,8 bis 6,5 GB** der 8 GB des iPads.
+- **Wärme:** Das iPad wird beim Spielen *heiß* („Hot“). Spielen am Ladekabel
+  geht; wird der Speicher knapp, zuerst MSAA und TAA ausschalten.
+
+### Schnellstart (iPad, ohne Computer)
+
+1. [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) mit dem
+   Loopback-Profil installieren und [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa)
+   mit SideStore installieren (kostenlose Apple-ID: alle 7 Tage neu signieren;
+   Spiele und Spielstände bleiben erhalten).
+2. WireGuard einschalten, Madeira öffnen, **JIT aktivieren** tippen.
+3. Für Digimon: `dinput8.dll` in den Spielordner kopieren und die Einstellungen
+   aus der [Anleitung zum Spiel](games/digimon-story-time-stranger/README.md)
+   übernehmen (große Speicherreservierungen an, `totalphys = 16384`,
+   `pool-split = 1`, im Spiel 1280 x 800).
+
+### So funktioniert Madeira
+
+| Ebene | Aufgabe |
+|---|---|
+| **FEX-Emu** | übersetzt den x86- und x86-64-Code des Spiels zur Laufzeit in ARM64 |
+| **Wine** 11.4 | stellt Windows bereit, gebaut für ARM64EC: Wine selbst läuft nativ, nur der Code des Spiels wird übersetzt |
+| **DXMT** | zeichnet Direct3D 9, 10 und 11 mit Metal |
+| **madeira-d3d12** | Madeiras eigenes Direct3D 12 auf Metal |
+
+Lizenz: GPL-3.0-or-later mit der Madeira Converter Exception (siehe [Licensing](#licensing)).
+Madeira stammt von Will Faust und den Mitwirkenden (siehe [Credits](#credits)).

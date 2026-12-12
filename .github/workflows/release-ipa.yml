@@ -1,0 +1,62 @@
+name: Publish IPA
+
+# Puts the IPA of the latest successful "Build IPA" run on main into the GitHub
+# release "latest", as a plain file download that Safari on an iPad can fetch
+# (Actions artifacts are zip downloads behind a GitHub login).
+on:
+  workflow_run:
+    workflows: ["Build IPA"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: [".github/workflows/release-ipa.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-ipa
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the build
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            id="${{ github.event.workflow_run.id }}"
+          else
+            id=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" -q '.workflow_runs[0].id')
+          fi
+          sha=$(gh api "repos/${{ github.repository }}/actions/runs/$id" -q .head_sha)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Madeira-ipa
+          path: ipa
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=$(find ipa -name '*.ipa' | head -1)
+          test -n "$f"
+          cp "$f" Madeira.ipa
+          notes="Build ${{ steps.run.outputs.id }} of ${{ steps.run.outputs.sha }}. On the iPad: download Madeira.ipa, then install it with siboot (Custom .ipa)."
+          if gh release view latest -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload latest Madeira.ipa --clobber -R "${{ github.repository }}"
+            gh release edit latest --notes "$notes" -R "${{ github.repository }}"
+          else
+            gh release create latest Madeira.ipa --title "Madeira (latest build)" --notes "$notes" \
+              --target "${{ steps.run.outputs.sha }}" -R "${{ github.repository }}"
+          fi

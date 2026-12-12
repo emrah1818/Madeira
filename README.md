@@ -18,6 +18,16 @@ are, unmodified, inside a single iOS app.
 > but performance and compatibility vary from game to game, and things change
 > quickly. Expect rough edges.
 
+## Diese Version (emrah1818/Madeira 0.2.001)
+
+Das ist eine angepasste Version von [willfaust/Madeira](https://github.com/willfaust/Madeira). Getestet ist sie auf einem iPad Air 11" (M3), eingerichtet ganz ohne PC oder Mac.
+
+- **JIT ohne LocalDevVPN und ohne zweites Fenster:** Madeira ist selbst die Gegenstelle des WireGuard-Profils „Loopback“. Dafür einfach WireGuard einschalten und dann **JIT aktivieren** tippen. Während der Debugger sich anhängt, übernimmt der JIT-Helfer die Verbindung. Abschalten: `env.MADEIRA_WG_LOOPBACK = 0`. Der Code steht in `build/rppairing-ios/src/loopback.rs`.
+- **Gemeldeter Arbeitsspeicher:** `totalphys` kann den Wert für Windows-Spiele jetzt auch erhöhen. Mit `avail-phys-floor-mb` lässt sich ein Mindestwert für den freien Speicher festlegen.
+- **Digimon Story Time Stranger** läuft auf dem iPad: Speicher-Anzeige und Seitenverhältnis-Fix sorgen für Vollbild im iPad-Format ohne Balken. Alles dazu steht in [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
+
+Download: [Releases](https://github.com/emrah1818/Madeira/releases). Die neueste Version liegt immer unter `releases/download/latest/Madeira.ipa`.
+
 ## How it works
 
 | Layer | What it does |

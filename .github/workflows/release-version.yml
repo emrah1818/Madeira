@@ -1,0 +1,44 @@
+name: Release version
+
+# A tag v* publishes a versioned release: the IPA of the latest successful
+# "Build IPA" run on main, the Digimon kit from games/, and the notes in
+# docs/releases/<tag>.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Find the build
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" -q '.workflow_runs[0].id')
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Madeira-ipa
+          path: ipa
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp "$(find ipa -name '*.ipa' | head -1)" Madeira.ipa
+          (cd games && zip -r ../Digimon-Story-Time-Stranger-iPad.zip digimon-story-time-stranger)
+          notes="docs/releases/$TAG.md"
+          gh release create "$TAG" Madeira.ipa Digimon-Story-Time-Stranger-iPad.zip \
+            --title "Madeira ${TAG#v} – Digimon Story Time Stranger (iPad Air 11\" M3)" \
+            --notes-file "$notes" -R "${{ github.repository }}"

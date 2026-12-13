@@ -1,6 +1,6 @@
 # Digimon Story Time Stranger auf dem iPad (Madeira)
 
-Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001 aus diesem Repository. Läuft im Spiel mit flüssigen 30 FPS, im Menü mit 60 FPS.
+Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001/0.2.002 aus diesem Repository. Läuft im Spiel mit flüssigen 30 FPS, im Menü mit 60 FPS.
 
 ## Was hier drin ist
 

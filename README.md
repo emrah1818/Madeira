@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/emrah1818/Madeira/releases/tag/v0.2.001"><img src="https://img.shields.io/badge/Version-0.2.001-brightgreen?style=for-the-badge" alt="Version 0.2.001"></a>
+  <a href="https://github.com/emrah1818/Madeira/releases/tag/v0.2.002"><img src="https://img.shields.io/badge/Version-0.2.002-brightgreen?style=for-the-badge" alt="Version 0.2.002"></a>
   &nbsp;
-  <a href="#this-version-madeira-0-2-001"><img src="https://img.shields.io/badge/Device-iPad%20Air%2011%E2%80%B3%20M3-blue?style=for-the-badge&logo=apple" alt="iPad Air 11-inch M3"></a>
+  <a href="#this-version-madeira-0-2-002"><img src="https://img.shields.io/badge/Device-iPad%20Air%2011%E2%80%B3%20M3-blue?style=for-the-badge&logo=apple" alt="iPad Air 11-inch M3"></a>
   &nbsp;
   <a href="games/digimon-story-time-stranger/README.md"><img src="https://img.shields.io/badge/Game-Digimon%20Story%20Time%20Stranger-orange?style=for-the-badge" alt="Digimon Story Time Stranger"></a>
 </p>
@@ -19,7 +19,7 @@
 
 <p align="center"><b>English</b> · <a href="#deutsch">Deutsch</a></p>
 
-**Madeira 0.2.001** is a build of [Madeira](https://github.com/willfaust/Madeira)
+**Madeira 0.2.002** is a build of [Madeira](https://github.com/willfaust/Madeira)
 for the **iPad Air 11" (M3)**. It has JIT built in (no LocalDevVPN, no second
 window), and it runs **Digimon Story Time Stranger** full screen in the iPad's
 own aspect ratio. Everything was set up on the iPad alone, without a PC or Mac.
@@ -32,25 +32,30 @@ are, unmodified, inside a single iOS app.
 > but performance and compatibility vary from game to game, and things change
 > quickly. Expect rough edges.
 
-<a id="this-version-madeira-0-2-001"></a>
-## This version: Madeira 0.2.001
+<a id="this-version-madeira-0-2-002"></a>
+## This version: Madeira 0.2.002
 
 | | |
 |---|---|
-| **Version** | 0.2.001 ([release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Version** | 0.2.002 ([release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.002)) |
 | **Tested on** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
 | **Game** | Digimon Story Time Stranger (Steam 1984270) |
-| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (in the [release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (in the [release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.002)) |
 
 ### What this version can do
 
 - **Built-in JIT over WireGuard.** Madeira itself answers the WireGuard
   "Loopback" profile (client `10.7.0.10`, endpoint `127.0.0.1:51820`), so no
   LocalDevVPN and no second app window are needed: turn on WireGuard, open
-  Madeira, tap **Enable JIT**. While the debugger attaches (which pauses
+  Madeira, and JIT comes on by itself (new in 0.2.002, see below). While the debugger attaches (which pauses
   Madeira), the JIT helper extension takes over the tunnel and hands it back
   afterwards, so the app no longer freezes. Code: `build/rppairing-ios/src/loopback.rs`.
   To turn it off: `env.MADEIRA_WG_LOOPBACK = 0`.
+- **JIT turns on when Madeira opens** *(new in 0.2.002)*. With WireGuard on,
+  Madeira enables JIT by itself about 2–3 seconds after it opens or returns to
+  the foreground: no tap on **Enable JIT** needed. If WireGuard is off, nothing
+  happens (no alert). Switch: **Settings › JIT › Enable JIT when Madeira opens**
+  (on by default).
 - **Reported memory.** `totalphys` in a game's config can now *raise* the RAM
   Windows games see (before, it could only lower it), and `avail-phys-floor-mb`
   sets a minimum for the free memory they see.
@@ -84,7 +89,8 @@ resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
 1. Install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) with the
    Loopback profile, and sideload [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa)
    with SideStore (free Apple IDs: re-sign every 7 days; games and saves are kept).
-2. Turn WireGuard on, open Madeira and tap **Enable JIT**.
+2. Turn WireGuard on and open Madeira: JIT turns on by itself after 2–3 seconds
+   (the ⚡ next to "Madeira" turns blue).
 3. For Digimon: copy `dinput8.dll` into the game folder and use the settings in
    the [game's guide](games/digimon-story-time-stranger/README.md)
    (large memory reservations on, `totalphys = 16384`, `pool-split = 1`,
@@ -273,9 +279,9 @@ by Mattias Jansson, [StikDebug](https://github.com/StikDebug/StikDebug),
 <a id="deutsch"></a>
 ## Deutsch
 
-<p align="center"><a href="#this-version-madeira-0-2-001">English</a> · <b>Deutsch</b></p>
+<p align="center"><a href="#this-version-madeira-0-2-002">English</a> · <b>Deutsch</b></p>
 
-**Madeira 0.2.001** ist eine Version von [Madeira](https://github.com/willfaust/Madeira)
+**Madeira 0.2.002** ist eine Version von [Madeira](https://github.com/willfaust/Madeira)
 für das **iPad Air 11" (M3)**. JIT ist eingebaut (ohne LocalDevVPN, ohne zweites
 Fenster), und **Digimon Story Time Stranger** läuft im Vollbild im Seitenverhältnis
 des iPads. Eingerichtet wurde alles nur auf dem iPad, ohne PC oder Mac.
@@ -285,20 +291,25 @@ laufen unverändert in einer einzigen iOS-App.
 
 | | |
 |---|---|
-| **Version** | 0.2.001 ([Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Version** | 0.2.002 ([Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.002)) |
 | **Getestet auf** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
 | **Spiel** | Digimon Story Time Stranger (Steam 1984270) |
-| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (im [Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.001)) |
+| **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (im [Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.002)) |
 
 ### Was diese Version kann
 
 - **JIT über WireGuard, in die App eingebaut.** Madeira ist selbst die Gegenstelle
   des WireGuard-Profils „Loopback“ (Client `10.7.0.10`, Endpoint `127.0.0.1:51820`).
   LocalDevVPN und ein zweites Fenster braucht es nicht mehr: WireGuard einschalten,
-  Madeira öffnen, **JIT aktivieren** tippen. Während sich der Debugger anhängt (und
+  Madeira öffnen, und JIT geht von selbst an (neu in 0.2.002, siehe unten). Während sich der Debugger anhängt (und
   Madeira dabei anhält), übernimmt der JIT-Helfer die Verbindung und gibt sie danach
   zurück. Die App friert deshalb nicht mehr ein. Code: `build/rppairing-ios/src/loopback.rs`.
   Abschalten: `env.MADEIRA_WG_LOOPBACK = 0`.
+- **JIT geht beim Öffnen von Madeira an** *(neu in 0.2.002)*. Ist WireGuard an,
+  aktiviert Madeira JIT 2–3 Sekunden nach dem Öffnen oder nach der Rückkehr aus
+  einer anderen App von selbst: Auf **JIT aktivieren** muss man nicht mehr tippen.
+  Ist WireGuard aus, passiert nichts (keine Fehlermeldung). Schalter:
+  **Einstellungen › JIT › JIT beim Öffnen von Madeira aktivieren** (standardmäßig an).
 - **Gemeldeter Arbeitsspeicher.** `totalphys` in der Config eines Spiels kann den
   RAM, den Windows-Spiele sehen, jetzt auch *erhöhen* (vorher nur senken).
   `avail-phys-floor-mb` legt einen Mindestwert für den freien Speicher fest.
@@ -335,7 +346,8 @@ Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *nati
    Loopback-Profil installieren und [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa)
    mit SideStore installieren (kostenlose Apple-ID: alle 7 Tage neu signieren;
    Spiele und Spielstände bleiben erhalten).
-2. WireGuard einschalten, Madeira öffnen, **JIT aktivieren** tippen.
+2. WireGuard einschalten und Madeira öffnen: JIT geht nach 2–3 Sekunden von selbst
+   an (der ⚡ neben „Madeira“ wird blau).
 3. Für Digimon: `dinput8.dll` in den Spielordner kopieren und die Einstellungen
    aus der [Anleitung zum Spiel](games/digimon-story-time-stranger/README.md)
    übernehmen (große Speicherreservierungen an, `totalphys = 16384`,

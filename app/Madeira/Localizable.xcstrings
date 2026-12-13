@@ -30160,6 +30160,86 @@
           }
         }
       }
+    },
+    "Enable JIT when Madeira opens": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT beim Öffnen von Madeira aktivieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar JIT al abrir Madeira"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira를 열 때 JIT 활성화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar JIT ao abrir o Madeira"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включать JIT при открытии Madeira"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Madeira 时启用 JIT"
+          }
+        }
+      }
+    },
+    "Enable JIT when Madeira opens: with Built-in StikJIT set up and WireGuard or LocalDevVPN connected, JIT comes on by itself when Madeira starts or returns to the foreground.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT beim Öffnen von Madeira aktivieren: Ist der integrierte StikJIT eingerichtet und WireGuard oder LocalDevVPN verbunden, wird JIT automatisch aktiviert, wenn Madeira startet oder wieder in den Vordergrund kommt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar JIT al abrir Madeira: con StikJIT integrado configurado y WireGuard o LocalDevVPN conectado, JIT se activa solo cuando Madeira se inicia o vuelve al primer plano."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira를 열 때 JIT 활성화: 내장 StikJIT가 설정되어 있고 WireGuard 또는 LocalDevVPN이 연결되어 있으면 Madeira가 시작되거나 다시 앞으로 올 때 JIT가 자동으로 켜집니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar JIT ao abrir o Madeira: com o StikJIT integrado configurado e o WireGuard ou LocalDevVPN conectado, o JIT é ativado sozinho quando o Madeira inicia ou volta ao primeiro plano."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включать JIT при открытии Madeira: если встроенный StikJIT настроен и WireGuard или LocalDevVPN подключён, JIT включается сам при запуске Madeira или возврате на передний план."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Madeira 时启用 JIT：已设置内置 StikJIT 且 WireGuard 或 LocalDevVPN 已连接时，Madeira 启动或回到前台时会自动启用 JIT。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

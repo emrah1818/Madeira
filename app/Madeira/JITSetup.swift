@@ -184,6 +184,13 @@ final class JITCoordinator: ObservableObject {
     /// that accepts any connection makes the helper's read end early ("early eof").
     private var loopbackAnswered: Bool?
     @Published var showSetup = false
+    /// Settings › JIT › Enable JIT when Madeira opens (on by default): with Built-in
+    /// StikJIT set up and the device reachable, Madeira enables JIT by itself at launch
+    /// and when it comes back to the foreground, so Enable JIT need not be tapped first.
+    static let autoEnableKey = "madeiraJITOnLaunch"
+    @Published var autoEnableOnLaunch: Bool {
+        didSet { UserDefaults.standard.set(autoEnableOnLaunch, forKey: Self.autoEnableKey) }
+    }
     @Published private(set) var busy = false
     @Published private(set) var status: String?
     @Published private(set) var error: String?
@@ -194,6 +201,7 @@ final class JITCoordinator: ObservableObject {
     private init() {
         method = UserDefaults.standard.string(forKey: "madeiraJITMethod")
             .flatMap(JITMethod.init(rawValue:)) ?? .automatic
+        autoEnableOnLaunch = UserDefaults.standard.object(forKey: Self.autoEnableKey) as? Bool ?? true
     }
 
     var resolvedMethod: JITMethod {
@@ -596,9 +604,11 @@ struct JITSettingsSection: View {
                 }
             }
             Toggle("\(JITNetworkShortcut.name) shortcut", isOn: $shortcut.enabled)
+            Toggle("Enable JIT when Madeira opens", isOn: $coordinator.autoEnableOnLaunch)
         } header: {
             Text("JIT")
         } footer: {
+            Text("Enable JIT when Madeira opens: with Built-in StikJIT set up and WireGuard or LocalDevVPN connected, JIT comes on by itself when Madeira starts or returns to the foreground.")
             Text("When LocalDevVPN can't reach this device, Enable JIT runs your \(JITNetworkShortcut.name) shortcut: it turns Cellular Data off when there's no Wi-Fi and connects LocalDevVPN, then puts both back once the game has started. Each run opens Shortcuts for a moment.")
         }
     }

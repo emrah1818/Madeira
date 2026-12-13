@@ -1378,6 +1378,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 library.refreshFlag()
                 if library.enabled && library.current == nil { MetalHostView.shared.isHidden = true }
+                autoEnableJIT(reason: "foreground")
             }
             .onAppear {
                 jit_install_trap_handler()
@@ -1393,6 +1394,7 @@ struct ContentView: View {
                 // madeira-bcd: the Dock's Reset sets the VC++ markers back to a new prefix's
                 // values, read from the bundled prefix template (DockReset.swift).
                 DockReset.baselineProvider = { DockReset.templateRegistry { madeira_extract_prefix_tgz($0, $1) } }
+                autoEnableJIT(reason: "launch")
             }
             .onReceive(NotificationCenter.default.publisher(for: SteamSignIn.didChange)) { _ in
                 if !SteamSignIn.isSignedIn { MadeiraDock.cleanup() }
@@ -2443,6 +2445,55 @@ struct ContentView: View {
             }
         }
     }
+
+    /// Settings › JIT › Enable JIT when Madeira opens: at launch and on returning to the
+    /// foreground, JIT is enabled without a tap when that can happen quietly: Built-in
+    /// StikJIT with a pairing, a debuggable signature, no game running, and the device
+    /// already reachable over the loopback (WireGuard or LocalDevVPN on). Anything else
+    /// is skipped with a log line and no alert, the Madeira JIT shortcut is never run
+    /// from here, and a failure leaves Enable JIT and Play as they were.
+    private func autoEnableJIT(reason: String) {
+        guard jitCoordinator.autoEnableOnLaunch, !StikJITHelper.ready, jitStatus != .testing,
+              wine_process_is_running() == 0, SigningStatus.current.debuggable,
+              jitCoordinator.resolvedMethod == .builtIn, JITPairingFileStore.isImported,
+              !JITAutoEnable.running else { return }
+        JITAutoEnable.running = true
+        jitStatus = .testing   // a Play meanwhile waits for this request instead of starting its own
+        _ = WireGuardLoopback.ensure()
+        // A tunnel that was just (re)started needs a moment for its handshake.
+        LoopbackProbe.waitUntilReachable(within: 3) { probe in
+            guard probe.reachable else {
+                JITAutoEnable.running = false
+                jitStatus = .unknown
+                logStore.log("[jit-auto] \(reason): skipped, this device is not reachable (\(probe.detail)); turn on WireGuard or tap Enable JIT")
+                // A Play that came meanwhile gets the usual Enable JIT, with its messages.
+                if launchAfterJIT != nil { enableJIT() }
+                return
+            }
+            guard !StikJITHelper.ready, wine_process_is_running() == 0 else {
+                JITAutoEnable.running = false
+                jitStatus = StikJITHelper.ready ? .available : .unknown
+                launchAfterJITEnded(started: StikJITHelper.ready)
+                return
+            }
+            logStore.log("[jit-auto] \(reason): enabling JIT (Settings › JIT › Enable JIT when Madeira opens)")
+            jitCoordinator.enable { result in
+                JITAutoEnable.running = false
+                switch result {
+                case .success:
+                    jitStatus = .available
+                    logStore.log("[jit-auto] JIT enabled! Debugger attached.", level: .success)
+                case .failure(let failure):
+                    jitStatus = .unknown
+                    logStore.log("[jit-auto] JIT did not come on: \(failure.localizedDescription)")
+                }
+                launchAfterJITEnded(started: StikJITHelper.ready)
+            }
+        }
+    }
+
+    /// One automatic JIT request at a time (launch and didBecomeActive both ask).
+    private enum JITAutoEnable { @MainActor static var running = false }
 
     /// Enable JIT finished: a Play that waited for it starts its game, only when the
     /// debugger is attached (so the start cannot ask for JIT again) and nothing else

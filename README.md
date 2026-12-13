@@ -77,7 +77,7 @@ resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
   areas drop to about 15 FPS; there the GPU is the limit (98 %), not the CPU.
 - **Memory:** Madeira uses about **5.8 to 6.5 GB** of the iPad's 8 GB.
 - **Heat:** the iPad runs *Hot* during play. Playing while charging works; if
-  memory runs short, turn off MSAA and TAA first.
+  memory runs short, turn off MSAA and TAA first (`mipClampBC=1` in the game's config keeps it under the limit).
 
 ### Quick start (iPad, no computer)
 
@@ -88,7 +88,9 @@ resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
 3. For Digimon: copy `dinput8.dll` into the game folder and use the settings in
    the [game's guide](games/digimon-story-time-stranger/README.md)
    (large memory reservations on, `totalphys = 16384`, `pool-split = 1`,
-   in-game 1280 x 800).
+   `dxmt = d3d11.mipClampBC=1`, in-game 1280 x 800). The `mipClampBC` line
+   matters: without it the game can exceed the iPad's 8 GB limit while loading
+   new areas and is closed by iOS.
 
 The rest of this README describes Madeira in general (upstream).
 
@@ -325,7 +327,7 @@ Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *nati
   (98 %), nicht die CPU.
 - **Speicher:** Madeira belegt etwa **5,8 bis 6,5 GB** der 8 GB des iPads.
 - **Wärme:** Das iPad wird beim Spielen *heiß* („Hot“). Spielen am Ladekabel
-  geht; wird der Speicher knapp, zuerst MSAA und TAA ausschalten.
+  geht; wird der Speicher knapp, zuerst MSAA und TAA ausschalten (`mipClampBC=1` in der Config hält ihn unter dem Limit).
 
 ### Schnellstart (iPad, ohne Computer)
 
@@ -337,7 +339,9 @@ Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *nati
 3. Für Digimon: `dinput8.dll` in den Spielordner kopieren und die Einstellungen
    aus der [Anleitung zum Spiel](games/digimon-story-time-stranger/README.md)
    übernehmen (große Speicherreservierungen an, `totalphys = 16384`,
-   `pool-split = 1`, im Spiel 1280 x 800).
+   `pool-split = 1`, `dxmt = d3d11.mipClampBC=1`, im Spiel 1280 x 800). Die
+   `mipClampBC`-Zeile ist wichtig: Ohne sie kann das Spiel beim Laden neuer
+   Gebiete das 8-GB-Limit des iPads überschreiten und wird von iOS beendet.
 
 ### So funktioniert Madeira
 

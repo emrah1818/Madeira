@@ -30,9 +30,18 @@ In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
      ```
      totalphys = 16384
      pool-split = 1
+     dxmt = d3d11.mipClampBC=1
+     metalfx-upscale = 2.0
+     env.MADEIRA_EC_HOOK_TRACE = 0
      ```
 3. **Im Spiel**, unter Grafikeinstellungen: Auflösung **1280 x 800** (rendert in 1152 × 800), Anzeigemodus randlos.
-4. Am besten mit Ladekabel spielen. Bei Speicherproblemen zuerst MSAA und TAA ausschalten.
+4. Am besten mit Ladekabel spielen.
+
+### Wichtig: `dxmt = d3d11.mipClampBC=1`
+
+Ohne diese Zeile stürzt das Spiel an manchen Stellen ab (z. B. beim Laden neuer Gebiete): Es lädt dort Hunderte MB an 4096er-Texturen auf einmal, Madeira überschreitet das 8-GB-Limit des iPads und iOS beendet die App. Die Zeile lässt bei diesen Texturen die größte Stufe weg (4096 → 2048) und spart so rund drei Viertel des Textur-Speichers. Bei 1152 × 800 sieht man davon praktisch nichts.
+
+Kein `swap-mb`/`swap-mode = 2` verwenden: Das verhindert zwar den Absturz, macht das Spiel aber unspielbar langsam. Reicht der Speicher doch einmal nicht, zuerst `mipClampBC=2` probieren oder `swap-mb = 2048` **ohne** `swap-mode`. Auch `avail-phys-floor-mb` wird nicht gebraucht (die DLL meldet schon genug Speicher).
 
 Rückgängig machen: `dinput8.dll` aus dem Spielordner löschen.
 

@@ -124,6 +124,19 @@ def main():
     if arch == 'arm64ec' and action in ('extras', 'check-extras'):
         selected = extra_targets()
         if action == 'extras':
+            # An optional module configure turned off on this host (kerberos without
+            # GSSAPI/krb5) has no rules in the build tree: it is simply not produced,
+            # as extra-modules.txt allows.
+            makefile = ROOT / 'wine/build-arm64ec/Makefile'
+            rules = makefile.read_text() if makefile.exists() else ''
+            built = []
+            for item in selected:
+                directory = item[0].rsplit('/', 2)[0]
+                if rules and not re.search(rf'^{re.escape(directory)}/', rules, re.M):
+                    print(f'targets: {item[1]} is turned off by configure here; not produced', file=sys.stderr)
+                    continue
+                built.append(item)
+            selected = built
             install(arch, selected, ROOT / 'app/Madeira/arm64ec-windows/extra-modules/arm64ec-windows')
         print(f'{len(selected)} extra Wine targets')
         return

@@ -1,4 +1,4 @@
-name: Verify Swift sources and host behavior 209
+name: Verify portable Swift tests 209
 on:
   push:
     branches: [port-209]

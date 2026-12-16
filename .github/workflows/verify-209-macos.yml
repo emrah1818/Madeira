@@ -5,7 +5,7 @@ on:
     paths:
       - '.github/workflows/verify-209-macos.yml'
       - 'build/dxmt-patches/**'
-      - 'tests/host/check-app-link-inputs.py'
+      - 'tests/host/**'
 permissions:
   contents: read
 jobs:

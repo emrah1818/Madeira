@@ -8,7 +8,7 @@ permissions:
 jobs:
   verify:
     if: github.repository == 'emrah1818/Madeira' && github.actor == 'emrah1818' && github.ref == 'refs/heads/port-209'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +49,7 @@ jobs:
           bash build/dock-patches/apply.sh
           git -C madeira-dock add -A
           test "$(git -C madeira-dock write-tree)" = 55f2f8f13b9598ecc82e2b6f3f0e78bf7543b589
+          python3 build/windows-runtime/targets.py arm64ec check-extras
           python3 build/windows-runtime/targets.py arm64ec list > "$RUNNER_TEMP/arm64ec.list"
           python3 build/windows-runtime/targets.py aarch64 list > "$RUNNER_TEMP/aarch64.list"
           wc -l "$RUNNER_TEMP/"*.list

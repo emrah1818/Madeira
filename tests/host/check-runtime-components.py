@@ -52,7 +52,7 @@ def macho(platform=2):
 def fixture(path):
     if path.endswith('.dylib'):
         return macho()
-    if path.endswith(('.dll', '.exe', '.drv')):
+    if path.endswith(('.dll', '.exe', '.com', '.drv')):
         machine = 0xaa64 if path.startswith('aarch64-windows/') else 0x8664
         if path.startswith('openal/i386-windows/'):
             machine = 0x14c
@@ -181,8 +181,11 @@ class RuntimeTests(unittest.TestCase):
         targets.ROOT = self.root
         self.write('tools/build/runtime-components.json',
                    (ROOT / 'tools/build/runtime-components.json').read_bytes())
-        for name in ['ntdll', 'kernelbase', 'explorerframe', 'wow64', 'wow64win']:
+        for name in ['ntdll', 'kernelbase', 'explorerframe', 'wow64', 'wow64win',
+                     'advpack', 'bluetoothapis', 'dbgcore', 'evr', 'msttsengine', 'sapi']:
             self.write(f'wine/dlls/{name}/Makefile.in', f'MODULE = {name}.dll\n'.encode())
+        for directory, name in [('wineconsole', 'wineconsole.exe'), ('chcp.com', 'chcp.com')]:
+            self.write(f'wine/programs/{directory}/Makefile.in', f'MODULE = {name}\n'.encode())
         (self.root / 'app/Madeira/arm64ec-windows/explorerframe.dll').unlink()
         self.assertIn(('dlls/explorerframe/arm64ec-windows/explorerframe.dll',
                        'explorerframe.dll', 'explorerframe'), targets.targets('arm64ec'))

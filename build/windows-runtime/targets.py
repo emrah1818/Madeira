@@ -28,7 +28,7 @@ def targets(arch, names=None):
     farm = ROOT / f'app/Madeira/{arch}-windows'
     if names is None:
         required = json.loads((ROOT / 'tools/build/runtime-components.json').read_text())['windows']['required']
-        names = {p.name for p in farm.iterdir()} | {
+        names = {p.name for p in farm.iterdir() if p.is_file()} | {
             Path(p).name for p in required if p.startswith(f'{arch}-windows/')}
     for dest in sorted(farm / name for name in names):
         name = dest.name.lower()
@@ -48,17 +48,35 @@ def targets(arch, names=None):
     return result
 
 
-def install(arch, selected):
-    build = ROOT / 'wine/build-macos'
+def install(arch, selected, dest_dir=None):
+    if not selected:
+        return
+    build = ROOT / ('wine/build-arm64ec' if arch == 'arm64ec' else 'wine/build-macos')
+    dest_dir = dest_dir or ROOT / f'app/Madeira/{arch}-windows'
+    dest_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(['make', '-C', str(build), '-j' + os.environ.get('JOBS', '8'),
                     *(target for target, _, _ in selected)], check=True)
-    strip = ROOT / 'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/aarch64-w64-mingw32-strip'
+    strip = ROOT / f'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/{arch}-w64-mingw32-strip'
     for target, name, _ in selected:
-        dest = ROOT / f'app/Madeira/{arch}-windows' / name
+        dest = dest_dir / name
         shutil.copyfile(build / target, str(dest) + '.tmp')
         if dest.suffix != '.tlb':
             subprocess.run([str(strip), '--strip-debug', str(dest) + '.tmp'], check=True)
         Path(str(dest) + '.tmp').replace(dest)
+
+
+def extra_targets():
+    # Keep optional modules out of the default set. Never replace a base file.
+    def names(filename):
+        lines = (ROOT / 'build/wine-pe' / filename).read_text().splitlines()
+        return {s for s in lines if s and not s.startswith('#')}
+    extra = names('extra-modules.txt')
+    if extra & names('arm64ec-base-184.txt'):
+        raise ValueError('extra modules overlap the base inventory')
+    selected = targets('arm64ec', extra)
+    if {name for _, name, _ in selected} != extra:
+        raise ValueError('incomplete Wine extra module source inventory')
+    return selected
 
 
 def close_imports():
@@ -90,7 +108,19 @@ def main():
         close_imports()
         return
     arch, action = sys.argv[1:]
+    if arch == 'arm64ec' and action in ('extras', 'check-extras'):
+        selected = extra_targets()
+        if action == 'extras':
+            install(arch, selected, ROOT / 'app/Madeira/arm64ec-windows/extra-modules/arm64ec-windows')
+        print(f'{len(selected)} extra Wine targets')
+        return
     selected = targets(arch)
+    if arch == 'arm64ec':
+        programs = [item for item in selected if item[0].startswith('programs/')]
+        if action == 'programs':
+            install(arch, programs)
+            return
+        selected = [item for item in selected if item not in programs]
     if action == 'list':
         print('\n'.join(directory if name != 'd3d9-wined3d.dll' else 'd3d9-wined3d'
                         for _, name, directory in selected))

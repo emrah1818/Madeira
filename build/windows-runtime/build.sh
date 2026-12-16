@@ -14,6 +14,8 @@ done < <(python3 "$R/build/windows-runtime/targets.py" arm64ec list)
 [ ${#modules[@]} -gt 0 ] || { echo 'No ARM64EC Wine modules selected' >&2; exit 1; }
 bash "$R/build/wine-pe/build-modules.sh" "${modules[@]}"
 bash "$R/build/wine-pe/build-ntdll.sh"
+python3 "$R/build/windows-runtime/targets.py" arm64ec programs
+python3 "$R/build/windows-runtime/targets.py" arm64ec extras
 python3 "$R/build/windows-runtime/targets.py" aarch64 install
 # Vulkan Wine DLLs are isolated from the default Metal farm.
 DEST="$R/app/Madeira/vulkan/arm64ec-windows" \
@@ -52,6 +54,8 @@ bash "$R/build/faultrep/build.sh"
 "$TC/arm64ec-w64-mingw32-clang" -shared -O2 \
     -Wl,--no-insert-timestamp \
     -o "$R/app/Madeira/arm64ec-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
+"$TC/aarch64-w64-mingw32-clang" -shared -O2 -Wl,--no-insert-timestamp \
+    -o "$R/app/Madeira/aarch64-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
 "$TC/x86_64-w64-mingw32-clang" -shared -O2 -nostdlib -fno-stack-protector \
     -Wl,--entry,DllMainCRTStartup,--no-insert-timestamp \
     -o "$R/app/Madeira/arm64ec-windows/tftrace-x64.dll" "$R/build/tftrace/tftrace-x64.c" -lkernel32

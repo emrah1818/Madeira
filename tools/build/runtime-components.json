@@ -89,7 +89,16 @@
       "licenses/OpenAL-Soft-LGPL-2.txt",
       "licenses/OpenAL-Soft-pffft.txt",
       "licenses/OpenAL-Soft-BSD-3-Clause.txt",
-      "licenses/OpenAL-Soft-HRTF-KEMAR.txt"
+      "licenses/OpenAL-Soft-HRTF-KEMAR.txt",
+      "arm64ec-windows/advpack.dll",
+      "arm64ec-windows/bluetoothapis.dll",
+      "arm64ec-windows/dbgcore-optin.dll",
+      "arm64ec-windows/evr.dll",
+      "arm64ec-windows/msttsengine.dll",
+      "arm64ec-windows/sapi.dll",
+      "arm64ec-windows/wineconsole.exe",
+      "arm64ec-windows/chcp.com",
+      "aarch64-windows/wineios.drv"
     ],
     "prebuilt": [
       "aarch64-windows/child-test.exe",

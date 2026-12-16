@@ -22,7 +22,6 @@
 //! one for, is in `apple_id`.
 
 mod apple_id;
-mod loopback;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};

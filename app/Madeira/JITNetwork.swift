@@ -49,7 +49,7 @@ enum LoopbackProbe {
         var isLocalDevVPN: Bool { isVPN && address.hasPrefix("10.7.") }
     }
 
-    private static func target() -> sockaddr_in? {
+    private static func target(port: UInt16 = LoopbackProbe.port) -> sockaddr_in? {
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
@@ -100,8 +100,9 @@ enum LoopbackProbe {
     }
 
     /// Blocks for at most `timeout`; use `check(timeout:completion:)` from the main thread.
-    /// `requireVPN` is false only for host tests, whose listeners are on lo0.
-    static func check(timeout: TimeInterval = 0.4, requireVPN: Bool = true) -> Result {
+    /// `requireVPN` is false only for host tests, whose listeners are on lo0. `port` is lockdownd's
+    /// (62078) unless a caller asks about another port on the same address (the JIT port, 49152).
+    static func check(timeout: TimeInterval = 0.4, requireVPN: Bool = true, port: UInt16 = LoopbackProbe.port) -> Result {
         let start = CFAbsoluteTimeGetCurrent()
         func done(_ ok: Bool, _ detail: String) -> Result {
             Result(reachable: ok, milliseconds: (CFAbsoluteTimeGetCurrent() - start) * 1000, detail: detail)
@@ -111,7 +112,7 @@ enum LoopbackProbe {
         if requireVPN, !route.isLocalDevVPN {
             return done(false, "routed via \(route.interface) \(route.address): another VPN, not LocalDevVPN")
         }
-        guard var addr = target() else { return done(false, "bad address") }
+        guard var addr = target(port: port) else { return done(false, "bad address") }
         let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
         guard fd >= 0 else { return done(false, "socket: \(String(cString: strerror(errno)))") }
         defer { close(fd) }
@@ -156,52 +157,6 @@ enum LoopbackProbe {
     /// LocalDevVPN is connected: traffic to 10.7.0.1 leaves by its tunnel. Instant: no
     /// network traffic.
     static var vpnInterfaceUp: Bool { route()?.isLocalDevVPN ?? false }
-}
-
-/// The built-in WireGuard loopback (build/rppairing-ios/src/loopback.rs): Madeira is
-/// the peer of the WireGuard app's "Loopback" profile (SideStore.conf's tunnel, which
-/// SideInstaller and siboot share), so with that profile connected 10.7.0.1 reaches
-/// lockdownd without LocalDevVPN, which left the App Store in December 2026, and
-/// without SideStore or siboot staying open beside Madeira. Its tunnel address,
-/// 10.7.0.10, is in the 10.7.0.0/16 LoopbackProbe requires. When another app already
-/// answers on the port (SideStore's EMProxy, siboot), that app keeps doing it.
-/// Off with env.MADEIRA_WG_LOOPBACK = 0. Log tag: [jit-wg].
-enum WireGuardLoopback {
-    static let bind = "127.0.0.1:51820"
-
-    static var enabled: Bool { ProcessInfo.processInfo.environment["MADEIRA_WG_LOOPBACK"] != "0" }
-
-    /// Madeira itself answers the tunnel now.
-    static var running: Bool { madeira_wg_loopback_running() == 1 }
-
-    /// Starts it unless it runs (or restarts it when its socket went bad, as can
-    /// happen after a long time in the background). Cheap; any thread.
-    @discardableResult
-    static func ensure() -> Bool {
-        guard enabled else { return false }
-        if running { return true }
-        madeira_wg_loopback_stop()
-        let result = madeira_wg_loopback_start(bind)
-        switch result {
-        case 0: LogStore.shared.log("[jit-wg] answering the WireGuard Loopback profile on \(bind)")
-        case -3: LogStore.shared.log("[jit-wg] \(bind) is taken: another app (SideStore, siboot) answers the tunnel")
-        default: LogStore.shared.log("[jit-wg] could not start (\(result))")
-        }
-        return result == 0
-    }
-
-    /// Stops Madeira's own responder for its JIT helper and returns the WireGuard
-    /// app's socket, which the helper's responder shakes hands with at once; nil when
-    /// Madeira was not answering the tunnel (another app does, or it is off).
-    static func handOff() -> String? {
-        guard enabled, running else { return nil }
-        var buffer = [CChar](repeating: 0, count: 64)
-        let length = madeira_wg_loopback_peer(&buffer, buffer.count)
-        madeira_wg_loopback_stop()
-        let peer = length > 0 ? String(cString: buffer) : ""
-        LogStore.shared.log("[jit-wg] handed to the JIT helper (WireGuard app at \(peer.isEmpty ? "unknown" : peer))")
-        return peer
-    }
 }
 
 /// The Madeira JIT shortcut, two ways to add it. `iCloudLink` opens Shortcuts straight at
@@ -258,6 +213,17 @@ enum JITShortcutFile {
 
     enum Outcome { case done(String), failed(String) }
 
+    /// quiet-false-errors: what Enable JIT says when the shortcut stopped. "Shortcuts could
+    /// not be opened" (GET-HELP-LOGS-1D4) means the Shortcuts app itself would not open,
+    /// so "check its steps" was no help: name the two ways out instead.
+    /// env.MADEIRA_QUIET_FALSE_ERRORS = 0 keeps the old wording.
+    static func stoppedMessage(_ why: String) -> String {
+        if StikJITHelper.quietFalseErrors, why == "Shortcuts could not be opened" {
+            return "Madeira couldn't open the Shortcuts app. Install Shortcuts from the App Store, or turn off \(name) shortcut in Settings › JIT and connect LocalDevVPN yourself."
+        }
+        return "Your \(name) shortcut stopped: \(why) Check its steps in Shortcuts, then try again."
+    }
+
     /// Cellular data is carrying traffic and there is no Wi-Fi: the case LocalDevVPN's
     /// loopback cannot work in. From the system's network path, kept current.
     var cellularOnly: Bool {
@@ -278,6 +244,9 @@ enum JITShortcutFile {
         get { UserDefaults.standard.string(forKey: Self.pendingKey) }
         set { UserDefaults.standard.set(newValue, forKey: Self.pendingKey) }
     }
+    /// True while "start cellular" ran and its "done" has not: Cellular Data is off on purpose,
+    /// so the network being down is not the player's situation (DockOffline).
+    var cellularOffOnPurpose: Bool { pending?.hasPrefix("done cellular") == true }
     private var waiting: ((Outcome) -> Void)?
     private var timeout: Timer?
 

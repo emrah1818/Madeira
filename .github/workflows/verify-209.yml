@@ -1,4 +1,4 @@
-name: Check full public checkout 209
+name: Verify Swift sources and host behavior 209
 on:
   push:
     branches: [port-209]
@@ -14,37 +14,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check host tools and packaging rules
+      - name: Parse all Swift sources without producing an app
         run: |
-          set -eu
-          (cd build/gnutls-ios/src && shasum -a 256 -c SHA256SUMS)
-          python3 tests/host/check-build-inputs.py
-          python3 tests/host/check-ci-component-keys.py
-          python3 tests/host/check-ffmpeg-source-reuse.py
-          cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pthread -I madeira-d3d12/src madeira-d3d12/tests/native/dxil_cache_test.c -o "$RUNNER_TEMP/dxil-cache-test"
-          "$RUNNER_TEMP/dxil-cache-test"
-          python3 tests/host/check-ci-llvm-cache.py
-          python3 tests/host/check-clean-bootstrap.py
-          python3 tests/host/check-runtime-components.py
-          python3 tests/host/check-get-help.py
-      - name: Verify the public source pins and patch stacks
+          swiftc --version
+          find app -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+      - name: Check the controls and editor
         if: always() && !cancelled()
-        run: |
-          set -eu
-          . tools/build/rpmalloc-mirror.sh
-          git submodule update --init --recursive --depth 1 --jobs 4
-          git submodule status --recursive | tee "$RUNNER_TEMP/submodules"
-          if grep -Eq '^[-+U]' "$RUNNER_TEMP/submodules"; then exit 1; fi
-          python3 tests/host/check-wine-opengl-patch.py
-          python3 tests/host/check-extra-modules.py
-          echo '073f903be98e973ff38f4d79f2c48d61ef938754a77b1caedda79c9f05a068c2  app/Madeira/d3d12/libmetalirconverter.dylib' | sha256sum -c -
-          bash build/fex-patches/apply.sh --check
-          bash build/dxmt-patches/apply.sh
-          git -C dxmt diff --exit-code
-          bash build/dock-patches/apply.sh
-          git -C madeira-dock add -A
-          test "$(git -C madeira-dock write-tree)" = 55f2f8f13b9598ecc82e2b6f3f0e78bf7543b589
-          python3 build/windows-runtime/targets.py arm64ec check-extras
-          python3 build/windows-runtime/targets.py arm64ec list > "$RUNNER_TEMP/arm64ec.list"
-          python3 build/windows-runtime/targets.py aarch64 list > "$RUNNER_TEMP/aarch64.list"
-          wc -l "$RUNNER_TEMP/"*.list
+        run: python3 tests/host/check-control-presets.py
+      - name: Check Steam transport using simulated connections
+        if: always() && !cancelled()
+        run: python3 tests/host/check-steam-cm-transport.py

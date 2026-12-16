@@ -79,4 +79,13 @@ int32_t madeira_apple_sign_in(const char *apple_id, const char *password,
                               MadeiraAppleTwoFactorCallback two_factor, void *context,
                               char **result, char **error);
 
+/// The built-in WireGuard loopback (build/rppairing-ios/src/loopback.rs): the
+/// peer of the WireGuard app's "Loopback" profile, so 10.7.0.1 reaches this
+/// device's lockdownd without LocalDevVPN. Start: 0 running, -1 bad address,
+/// -2 bad key, -3 port taken (another app answers the tunnel), -4 no thread.
+int32_t madeira_wg_loopback_start(const char *bind);
+int32_t madeira_wg_loopback_stop(void);
+/// 1 while it runs and its socket works.
+int32_t madeira_wg_loopback_running(void);
+
 #endif

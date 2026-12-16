@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Runs SwiftUI's own App.main(). A generic function, so it calls the App extension's
 /// implementation and not MadeiraApp.main() below.
@@ -62,6 +63,12 @@ struct MadeiraApp: App {
         if SigningRefresh.enabled { SigningAccountStore.takeIn() }
         // Use one profile before Wine or Steam Cloud reads the prefix.
         ProfileUnification.run()
+        // Answer the WireGuard Loopback profile from the start, so its tunnel has a
+        // session with Madeira before Enable JIT asks (JITNetwork.swift), and again
+        // whenever Madeira comes back to the front.
+        WireGuardLoopback.ensure()
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                               object: nil, queue: nil) { _ in WireGuardLoopback.ensure() }
         // Games and downloads keep going when Madeira leaves the screen (BackgroundRun.swift).
         BackgroundRun.shared.start()
         // Read the cached library before the first grid page is built.

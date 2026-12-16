@@ -159,6 +159,39 @@ enum LoopbackProbe {
     static var vpnInterfaceUp: Bool { route()?.isLocalDevVPN ?? false }
 }
 
+/// The built-in WireGuard loopback (build/rppairing-ios/src/loopback.rs): Madeira is
+/// the peer of the WireGuard app's "Loopback" profile (SideStore.conf's tunnel, which
+/// SideInstaller and siboot share), so with that profile connected 10.7.0.1 reaches
+/// lockdownd without LocalDevVPN, which left the App Store in December 2026, and
+/// without SideStore or siboot staying open beside Madeira. Its tunnel address,
+/// 10.7.0.10, is in the 10.7.0.0/16 LoopbackProbe requires. When another app already
+/// answers on the port (SideStore's EMProxy, siboot), that app keeps doing it.
+/// Off with env.MADEIRA_WG_LOOPBACK = 0. Log tag: [jit-wg].
+enum WireGuardLoopback {
+    static let bind = "127.0.0.1:51820"
+
+    static var enabled: Bool { ProcessInfo.processInfo.environment["MADEIRA_WG_LOOPBACK"] != "0" }
+
+    /// Madeira itself answers the tunnel now.
+    static var running: Bool { madeira_wg_loopback_running() == 1 }
+
+    /// Starts it unless it runs (or restarts it when its socket went bad, as can
+    /// happen after a long time in the background). Cheap; any thread.
+    @discardableResult
+    static func ensure() -> Bool {
+        guard enabled else { return false }
+        if running { return true }
+        madeira_wg_loopback_stop()
+        let result = madeira_wg_loopback_start(bind)
+        switch result {
+        case 0: LogStore.shared.log("[jit-wg] answering the WireGuard Loopback profile on \(bind)")
+        case -3: LogStore.shared.log("[jit-wg] \(bind) is taken: another app (SideStore, siboot) answers the tunnel")
+        default: LogStore.shared.log("[jit-wg] could not start (\(result))")
+        }
+        return result == 0
+    }
+}
+
 /// The Madeira JIT shortcut, two ways to add it. `iCloudLink` opens Shortcuts straight at
 /// Add Shortcut, but needs a connection: iOS opens a shortcut directly only from an iCloud
 /// link (its import-shortcut URL refuses any other). The bundled copy

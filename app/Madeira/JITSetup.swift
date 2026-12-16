@@ -260,11 +260,27 @@ final class JITCoordinator: ObservableObject {
     /// the usual explanation. `proceed`'s argument: the shortcut ran.
     private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
         let vpnWasUp = LoopbackProbe.vpnInterfaceUp
+        let ownLoopback = WireGuardLoopback.ensure()
         LoopbackProbe.check { [weak self] probe in
-            LogStore.shared.log(String(format: "[jit-loopback] %@ in %.0f ms (vpn-interface=%d, %@)",
+            LogStore.shared.log(String(format: "[jit-loopback] %@ in %.0f ms (vpn-interface=%d, wg-loopback=%d, %@)",
                                        probe.reachable ? "reachable" : "unreachable", probe.milliseconds,
-                                       vpnWasUp ? 1 : 0, probe.detail))
+                                       vpnWasUp ? 1 : 0, ownLoopback ? 1 : 0, probe.detail))
             self?.loopbackAnswered = probe.reachable
+            // The WireGuard Loopback profile is connected and Madeira answers it, but
+            // the tunnel's session may still be with an earlier peer (Madeira before a
+            // restart, siboot): WireGuard starts a new handshake within about 5 s.
+            if !probe.reachable, ownLoopback, vpnWasUp {
+                self?.status = L("Connecting the WireGuard Loopback…")
+                let waitStart = CFAbsoluteTimeGetCurrent()
+                LoopbackProbe.waitUntilReachable(within: 12) { [weak self] probe in
+                    LogStore.shared.log(String(format: "[jit-loopback] through Madeira's WireGuard loopback: %@ after %.1f s (%@)",
+                                               probe.reachable ? "reachable" : "unreachable",
+                                               CFAbsoluteTimeGetCurrent() - waitStart, probe.detail))
+                    self?.loopbackAnswered = probe.reachable
+                    proceed(false)
+                }
+                return
+            }
             guard let self, !probe.reachable, JITNetworkShortcut.shared.enabled else { proceed(false); return }
             status = "Running the \(JITNetworkShortcut.name) shortcut…"
             JITNetworkShortcut.shared.start { [weak self] outcome in

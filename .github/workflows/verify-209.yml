@@ -2,7 +2,10 @@ name: Verify portable Swift tests 209
 on:
   push:
     branches: [port-209]
-    paths: ['.github/workflows/verify-209.yml']
+    paths:
+      - '.github/workflows/verify-209.yml'
+      - 'app/**'
+      - 'tests/host/**'
 permissions:
   contents: read
 jobs:

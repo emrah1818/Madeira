@@ -6,6 +6,9 @@ on:
       - '.github/workflows/verify-209-macos.yml'
       - 'build/dxmt-patches/**'
       - 'tests/host/**'
+      - 'app/**'
+      - 'build/ntdll-unix/**'
+      - 'build/rppairing-ios/**'
 permissions:
   contents: read
 jobs:

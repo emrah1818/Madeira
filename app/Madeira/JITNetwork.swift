@@ -190,6 +190,19 @@ enum WireGuardLoopback {
         }
         return result == 0
     }
+
+    /// Stops Madeira's own responder for its JIT helper and returns the WireGuard
+    /// app's socket, which the helper's responder shakes hands with at once; nil when
+    /// Madeira was not answering the tunnel (another app does, or it is off).
+    static func handOff() -> String? {
+        guard enabled, running else { return nil }
+        var buffer = [CChar](repeating: 0, count: 64)
+        let length = madeira_wg_loopback_peer(&buffer, buffer.count)
+        madeira_wg_loopback_stop()
+        let peer = length > 0 ? String(cString: buffer) : ""
+        LogStore.shared.log("[jit-wg] handed to the JIT helper (WireGuard app at \(peer.isEmpty ? "unknown" : peer))")
+        return peer
+    }
 }
 
 /// The Madeira JIT shortcut, two ways to add it. `iCloudLink` opens Shortcuts straight at

@@ -87,5 +87,9 @@ int32_t madeira_wg_loopback_start(const char *bind);
 int32_t madeira_wg_loopback_stop(void);
 /// 1 while it runs and its socket works.
 int32_t madeira_wg_loopback_running(void);
+/// As madeira_wg_loopback_start, then a handshake to the WireGuard app at `peer`.
+int32_t madeira_wg_loopback_start_to(const char *bind, const char *peer);
+/// The WireGuard app's last socket ("127.0.0.1:port") into `buf`: its length, or -1.
+int32_t madeira_wg_loopback_peer(char *buf, size_t len);
 
 #endif

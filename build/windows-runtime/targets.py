@@ -15,15 +15,20 @@ DXMT = {'d3d9.dll', 'd3d9shim.dll', 'd3d9-emulated.dll', 'd3d10core.dll',
 CUSTOM = {'faultrep.dll', 'madeira_d3d12.dll', 'xtajit64.dll', 'xtajit.dll',
           'sdl3.dll', 'sdl3-notices.txt',
           'dockhost.exe', 'dock-notices.txt', 'wineios.drv', 'tftrace-x64.dll'}
+# Farm names this Wine does not build for the arch asked (ENABLE_ARCHS), per arch.
+SKIPPED = {}
 
 
 def targets(arch, names=None):
     modules = {}
     for category in ('dlls', 'programs'):
         for makefile in (ROOT / 'wine' / category).glob('*/Makefile.in'):
-            match = re.search(r'^MODULE\s*=\s*(\S+)', makefile.read_text(), re.M)
+            text = makefile.read_text()
+            match = re.search(r'^MODULE\s*=\s*(\S+)', text, re.M)
             if match:
-                modules[match[1].lower()] = (makefile.parent.name, category, match[1])
+                archs = re.search(r'^ENABLE_ARCHS\s*=\s*(.*)$', text, re.M)
+                modules[match[1].lower()] = (makefile.parent.name, category, match[1],
+                                             archs[1].split() if archs else None)
     result = []
     farm = ROOT / f'app/Madeira/{arch}-windows'
     if names is None:
@@ -41,7 +46,15 @@ def targets(arch, names=None):
             if dest.suffix.lower() in {'.exe', '.tlb'} or name.startswith('.'):
                 continue  # versioned test programs and type libraries
             raise ValueError(f'No source owner for {dest.relative_to(ROOT)}')
-        directory, category, module = modules[source]
+        directory, category, module, archs = modules[source]
+        # Wine 11.22 builds some old modules (crtdll, d3d8, dplay, msvcr70, ...) for
+        # i386 only, so there is no rule for them here: the farm keeps its
+        # committed prebuilt file. A $(VARIABLE) list is left to make.
+        if archs and not any(a.startswith('$(') for a in archs) and arch not in archs:
+            print(f'targets: {dest.name} is not built for {arch} by this Wine '
+                  f'(ENABLE_ARCHS = {" ".join(archs)}); keeping the committed file', file=sys.stderr)
+            SKIPPED.setdefault(arch, set()).add(dest.name)
+            continue
         result.append((f'{category}/{directory}/{arch}-windows/{module}', dest.name, directory))
     if not result:
         raise ValueError(f'No Wine targets selected for {arch}')
@@ -74,7 +87,7 @@ def extra_targets():
     if extra & names('arm64ec-base-184.txt'):
         raise ValueError('extra modules overlap the base inventory')
     selected = targets('arm64ec', extra)
-    if {name for _, name, _ in selected} != extra:
+    if {name for _, name, _ in selected} | SKIPPED.get('arm64ec', set()) != extra:
         raise ValueError('incomplete Wine extra module source inventory')
     return selected
 

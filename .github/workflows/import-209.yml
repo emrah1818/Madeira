@@ -1,0 +1,144 @@
+name: Madeira 209 source import
+on:
+  push:
+    branches: [port-209]
+    paths: ['.github/workflows/import-209.yml']
+permissions: {}
+concurrency: madeira-209-source-import
+jobs:
+  import:
+    if: github.repository == 'emrah1818/Madeira' && github.actor == 'emrah1818' && github.ref == 'refs/heads/port-209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fetch and verify exact source, then reconstruct three commits
+        shell: bash
+        run: |
+          set -eu
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --max-time 300 -o n209.zip \
+            'https://github.com/camhoc/Madeira/releases/download/0.2.209-og/Madeira.Nightly.0.2.209.og.source.zip'
+          python3 - <<'PYTHON'
+          # Reconstruct the three build trees directly from the pinned distribution.
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, re, shutil, subprocess as sp
+          archive=Path('n209.zip')
+          digest='83d7374aa53cb58a908bc4e5370b7d7379ccb657968bc9ba304402e02bfddef7'
+          if archive.stat().st_size != 203621469 or sha256(archive.read_bytes()).hexdigest()!=digest:
+              raise ValueError('Nightly archive checksum mismatch')
+          prefix='Madeira Nightly 0.2.209 source/'
+          targets={
+              'wine':('madeira-wine','50475f5ea5b76f87d6a8ba9e4da573752eba9cb6','a041645a7bf4b0785094d2d861de7d01420082a5'),
+              'FEX':('madeira-FEX','a43e0b919bf0d44ce4e5e30fee50b436db56da0a','19c5752317e140d026290f18992a01caf4d68877'),
+              'dxmt':('madeira-dxmt','1b132ed2091c48b8c8fcf4ca7c9b5b73975bdb30','f798929464894726732b9cfe42dbc892ab582454')}
+          # Gitlinks omitted by SOURCE-INFO, verified from willfaust/FEX a43e0b91.
+          extra={
+              'FEX/External/fex-gcc-target-tests-bins':'442678a134e2d25e759c430cca32e06e9e142f1f',
+              'FEX/External/fex-gvisor-tests-bins':'71349ae6d14ac2e3e792730e240aecd8076cee6c',
+              'FEX/External/fex-posixtest-bins':'9ae29638f8000c1603f16385ed1cf6c4c23ee414'}
+          def check(cond,why):
+              if not cond: raise ValueError(why)
+          os.environ.update(GIT_AUTHOR_NAME='Madeira source import', GIT_AUTHOR_EMAIL='',
+                            GIT_COMMITTER_NAME='Madeira source import', GIT_COMMITTER_EMAIL='',
+                            GIT_AUTHOR_DATE='2026-12-14T18:00:00-07:00',GIT_COMMITTER_DATE='2026-12-16T21:10:11Z',
+                            GIT_CONFIG_GLOBAL=os.devnull,GIT_CONFIG_NOSYSTEM='1')
+          with ZipFile(archive) as z:
+              info=z.read(prefix+'SOURCE-INFO.txt').decode()
+              pins={path:oid for oid,path in re.findall(r'^ +([0-9a-f]{40}) ([^ ]+) ',info,re.M)}
+              check(not pins.keys() & extra.keys(),'Unexpected test pins')
+              pins.update(extra)
+              for name,(repo,original,expected) in targets.items():
+                  check(pins[name]==original,'Original mismatch for '+name)
+                  subset={k.split('/',1)[1]:v for k,v in pins.items() if k.startswith(name+'/')}
+                  links={k:v for k,v in subset.items() if not any(k.startswith(m+'/') for m in subset)}
+                  check(len(links)=={'FEX':16,'dxmt':2,'wine':0}[name],'Missing gitlinks')
+                  dest=Path(repo)
+                  dest.mkdir()
+                  def git(*args):
+                      return sp.check_output(['git','-C',str(dest),*args],text=True).strip()
+                  git('init','-q','-b','port-209')
+                  start=prefix+'Madeira/'+name+'/'
+                  count=0
+                  for f in z.infolist():
+                      if f.is_dir() or not f.filename.startswith(start):continue
+                      rel=f.filename[len(start):]
+                      path=PurePosixPath(rel)
+                      check(not path.is_absolute() and '..' not in path.parts and '.git' not in path.parts and str(path)==rel,'Unsafe path')
+                      if any(rel.startswith(m+'/') for m in links):continue
+                      mode=f.external_attr>>16
+                      check(mode in (0o100644,0o100755),'Unexpected entry')
+                      output=dest/path
+                      output.parent.mkdir(exist_ok=True,parents=True)
+                      with z.open(f) as inp, output.open('xb') as out:shutil.copyfileobj(inp,out)
+                      output.chmod(mode&0o777)
+                      count+=1
+                  check(all((dest/f).is_file() for f in ['LICENSE','LICENSE-MADEIRA.md']),'Licenses missing')
+                  git('add','--force','--all')
+                  for path,oid in sorted(links.items()):git('update-index','--add','--cacheinfo','160000,'+oid+','+path)
+                  tree=git('write-tree')
+                  check(tree==expected,'Unexpected tree '+tree+' for '+name)
+                  note={'wine':'Wine 11.22, test/wine-208.','FEX':'FEX-2611.1-212 including the 41 applied Madeira patches.','dxmt':'queue/dxmt-1206 including the 9 applied Madeira patches.'}[name]
+                  msg=(f'Import {name} from Madeira Nightly 0.2.209 [skip ci]\n\n'+note+'\n'
+                       'Source: https://github.com/camhoc/Madeira/releases/download/0.2.209-og/Madeira.Nightly.0.2.209.og.source.zip\n'
+                       f'SOURCE-INFO.txt original commit: {original}\nArchive SHA-256: {digest}\n'
+                       'Working tree as distributed. Original licenses and submodule references retained.')
+                  commit=git('commit-tree',tree,'-m',msg)
+                  git('update-ref','refs/heads/port-209',commit,'0'*40)
+                  check(git('rev-list','--count','HEAD')=='1','Unexpected parents')
+                  git('fsck','--strict','--full')
+                  print(repo,'files',count,'submodules',len(links),'tree',tree,'commit',commit,flush=True)
+          PYTHON
+      - name: Push only verified root commits into empty repositories
+        shell: bash
+        env:
+          IMPORT_TOKEN: ${{ secrets.MADEIRA_IMPORT_209 }}
+        run: |
+          set -eu
+          if [ -z "${IMPORT_TOKEN:-}" ]; then
+            echo '::error::All three source trees checked. No upload. Set MADEIRA_IMPORT_209 for this repository and rerun this job.'
+            exit 1
+          fi
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_ASKPASS="$RUNNER_TEMP/askpass-209"
+          trap 'rm -f "$GIT_ASKPASS"' EXIT
+          cat > "$GIT_ASKPASS" <<'ASK'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$IMPORT_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASK
+          chmod 700 "$GIT_ASKPASS"
+          git209() { git -c credential.helper= -c http.followRedirects=false "$@"; }
+          ref=refs/heads/port-209
+          for action in check publish; do
+            for repo in madeira-wine madeira-FEX madeira-dxmt; do
+              case "$repo" in
+                madeira-wine) want=6cc49590eb7139831a1b75c5dc77ed23bc7e9aac ;;
+                madeira-FEX)  want=4c25cf4a092ae37b0fe87814d1e8fa70a5f18bea ;;
+                madeira-dxmt) want=7943185608f43625fa77ee4097c924fc77c71061 ;;
+                *) exit 1 ;;
+              esac
+              test "$(git -C "$repo" rev-parse HEAD)" = "$want"
+              remote="https://github.com/emrah1818/$repo.git"
+              refs=$(git209 ls-remote --refs "$remote")
+              expected=$(printf '%s\t%s' "$want" "$ref")
+              if [ "$refs" = "$expected" ]; then
+                echo "$repo already verified $want"
+                continue
+              fi
+              if [ -n "$refs" ]; then
+                echo "::error::$repo contains unexpected refs. Stopping without overwriting them."
+                exit 1
+              fi
+              if [ "$action" = publish ]; then
+                git209 -C "$repo" push "$remote" "$want:$ref"
+                test "$(git209 ls-remote --refs "$remote")" = "$expected"
+                echo "$repo verified $want"
+              else
+                git209 -C "$repo" push --dry-run "$remote" "$want:$ref"
+              fi
+            done
+          done

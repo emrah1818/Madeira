@@ -24,6 +24,8 @@ for path in "${required[@]}"; do
 done
 
 python3 "$ROOT/tools/build/runtime-components.py" verify all
+# Check the actual rebuilt or cache-restored DLL, after staging the runtime.
+python3 "$ROOT/tests/host/check-ntdll-tls-sync.py" "$ROOT/app/Madeira/arm64ec-windows/ntdll.dll"
 
 # [gl-wow64-patch] libntdll_unix.a must carry opengl32's converted 32-bit thunks
 # (patches/wine-opengl-winios.patch, applied by build/ntdll-unix/build.sh);

@@ -83,7 +83,9 @@ def check_binary(path, data):
             expected = {0x8664}
         elif path.startswith('vulkan/'):
             expected = {0xa641, 0x8664}
-        elif path.startswith('i386-windows/'):
+        elif path.startswith('openal/arm64ec-windows/'):
+            expected = {0xa641, 0x8664}
+        elif path.startswith(('i386-windows/', 'openal/i386-windows/')):
             expected = {0x14c}
         if path.endswith('/dockhost.exe'):
             expected = {0x8664}

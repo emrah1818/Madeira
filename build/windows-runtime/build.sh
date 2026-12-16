@@ -70,4 +70,7 @@ fi
 [ "$(git -C "$LUA" rev-parse HEAD)" = a4c064539ea931274d407e1249b4bb575424a0f4 ] || exit 1
 LUAJIT_SRC="$LUA" bash "$R/build/luajit-x64/build.sh"
 
+# The source archive omits both sets of DLLs. Stage them before dependency checks.
+bash "$R/build/sdl3/build.sh"
+OAL_TAG=dc7d7054a5b4f3bec1dc23a42fd616a0847af948 bash "$R/build/openal-soft/build.sh"
 python3 "$R/build/windows-runtime/targets.py" closure

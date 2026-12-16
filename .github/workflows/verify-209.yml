@@ -1,0 +1,54 @@
+name: Verify 209 source integration
+on:
+  push:
+    branches: [port-209]
+    paths: ['.github/workflows/verify-209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'emrah1818/Madeira' && github.actor == 'emrah1818' && github.ref == 'refs/heads/port-209'
+    runs-on: xcode-27
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check host tools and packaging rules
+        run: |
+          set -eu
+          xcodebuild -version
+          (cd build/gnutls-ios/src && shasum -a 256 -c SHA256SUMS)
+          python3 tests/host/check-build-inputs.py
+          python3 tests/host/check-ci-component-keys.py
+          python3 tests/host/check-ffmpeg-source-reuse.py
+          cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pthread -I madeira-d3d12/src madeira-d3d12/tests/native/dxil_cache_test.c -o "$RUNNER_TEMP/dxil-cache-test"
+          "$RUNNER_TEMP/dxil-cache-test"
+          python3 tests/host/check-ci-llvm-cache.py
+          python3 tests/host/check-clean-bootstrap.py
+          python3 tests/host/check-runtime-components.py
+          python3 tests/host/check-get-help.py
+      - name: Check Swift and app link inputs
+        if: always() && !cancelled()
+        run: |
+          set -eu
+          python3 tests/host/check-app-link-inputs.py
+          python3 tests/host/check-control-presets.py
+          python3 tests/host/check-steam-cm-transport.py
+      - name: Verify the public source pins and patch stacks
+        if: always() && !cancelled()
+        run: |
+          set -eu
+          . tools/build/rpmalloc-mirror.sh
+          git submodule update --init --depth 1 wine FEX dxmt madeira-dock
+          git -C FEX submodule update --init --depth 1 External/rpmalloc
+          git -C dxmt submodule update --init --depth 1
+          bash build/fex-patches/apply.sh --check
+          bash build/dxmt-patches/apply.sh
+          git -C dxmt diff --exit-code
+          bash build/dock-patches/apply.sh
+          git -C madeira-dock add -A
+          test "$(git -C madeira-dock write-tree)" = 55f2f8f13b9598ecc82e2b6f3f0e78bf7543b589
+          python3 build/windows-runtime/targets.py arm64ec list > "$RUNNER_TEMP/arm64ec.list"
+          python3 build/windows-runtime/targets.py aarch64 list > "$RUNNER_TEMP/aarch64.list"
+          wc -l "$RUNNER_TEMP/"*.list

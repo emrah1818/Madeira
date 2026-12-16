@@ -1,8 +1,11 @@
 name: Release version
 
 # Each docs/releases/<tag>.md without a release yet becomes one, tagged here
-# (the tag is created by the release): the IPA of the latest successful
-# "Build IPA" run on main, the Digimon kit from games/, and those notes.
+# (the tag is created by the release): the IPA of the "Build IPA" run of this
+# very commit (waited for while it runs), the Digimon kit from games/, and
+# those notes. An older build is never used: that put the IPA of an earlier
+# commit into v0.2.001 and v0.2.002, whose own builds were still running or
+# had been cancelled by a newer push.
 on:
   push:
     branches: [main]
@@ -16,6 +19,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,9 +28,31 @@ jobs:
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
         run: |
-          id=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" -q '.workflow_runs[0].id')
-          echo "id=$id" >> "$GITHUB_OUTPUT"
+          set -eu
+          # The "Build IPA" run of this commit; wait while it is queued or running.
+          for attempt in $(seq 1 110); do
+            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=1" \
+                    -q '.workflow_runs[0] | select(.) | "\(.id) \(.status) \(.conclusion)"')
+            if [ -z "$run" ]; then
+              echo "No Build IPA run for $SHA yet (attempt $attempt)"
+            else
+              set -- $run
+              echo "Build IPA run $1 for $SHA: $2 ${3:-}"
+              if [ "$2" = completed ]; then
+                if [ "${3:-}" != success ]; then
+                  echo "::error::The Build IPA run of $SHA ended as '${3:-}'. Start it again (or push again), then rerun this workflow."
+                  exit 1
+                fi
+                echo "id=$1" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            sleep 60
+          done
+          echo "::error::The Build IPA run of $SHA did not finish in time."
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: Madeira-ipa

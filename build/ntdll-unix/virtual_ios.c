@@ -30760,6 +30760,31 @@ unsigned long long ios_avail_phys( unsigned long long host_free )
                      "(madeira.cfg avail-phys-cef-mb)\n", cef >> 20, value >> 20 );
         value = cef;
     }
+    /* madeira-digimon: avail-phys-floor-mb = N (madeira.cfg or the game's own
+     * file, MB, 0 = off): report at least N MB as available physical memory, and
+     * so as available page file (GlobalMemoryStatusEx derives both from it), for
+     * a game that checks them before it starts (Digimon Story Time Stranger:
+     * "Insufficient memory or disk space"). Held below hw.memsize, the commit
+     * limit get_performance_info reports, so committed pages never go negative. */
+    {
+        static int floor_read, floor_said;
+        static unsigned long long floor_bytes;
+        if (!floor_read)
+        {
+            long long fmb = madeira_cfg_int( "avail-phys-floor-mb", 0 );
+            floor_read = 1;
+            floor_bytes = fmb > 0 && fmb <= 65536 ? (unsigned long long)fmb << 20 : 0;
+            if (floor_bytes && memsize && floor_bytes > memsize - (512ull << 20))
+                floor_bytes = memsize - (512ull << 20);
+        }
+        if (floor_bytes && value < floor_bytes)
+        {
+            if (floor_said++ < 4)
+                dprintf( 2, "[avail-phys] %llu MB reported as available instead of %llu MB "
+                         "(madeira.cfg avail-phys-floor-mb)\n", floor_bytes >> 20, value >> 20 );
+            value = floor_bytes;
+        }
+    }
     return value;
 }
 
@@ -31003,6 +31028,28 @@ void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 )
                 dprintf( 2, "ml993: no usable memory limit from any source -- reporting "
                          "hw.memsize (%llu MB) unchanged\n",
                          (unsigned long long)memsize >> 20 );
+        }
+        /* madeira-digimon: an explicit totalphys (or MADEIRA_TOTAL_PHYS_MB) is
+         * reported as given, above hw.memsize too: Digimon Story Time Stranger
+         * stops at start with "Insufficient memory or disk space" on an 8 GB
+         * iPad that reports 7642 MB, and the clamp below only ever lowers. */
+        {
+            static int raise_said;
+            unsigned long long want = 0;
+            const char *env = getenv( "MADEIRA_TOTAL_PHYS_MB" );
+            if (env && *env) want = strtoull( env, NULL, 10 ) * 1024ull * 1024ull;
+            else
+            {
+                long long mb = madeira_cfg_int( "totalphys", 0 );   /* ml1095: madeira.cfg totalphys = N */
+                if (mb > 0) want = (unsigned long long)mb * 1024ull * 1024ull;
+            }
+            if (want && want / page_size > (unsigned long long)info->MmHighestPhysicalPage)
+            {
+                if (!raise_said++)
+                    dprintf( 2, "[totalphys] reporting %llu MB of physical memory as configured (hw.memsize %llu MB)\n",
+                             want >> 20, ((unsigned long long)info->MmHighestPhysicalPage * page_size) >> 20 );
+                info->MmHighestPhysicalPage = want / page_size;
+            }
         }
         if (cached_limit && cached_limit / page_size < (unsigned long long)info->MmHighestPhysicalPage)
         {

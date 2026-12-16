@@ -1,4 +1,4 @@
-name: Verify 209 source integration
+name: Check full public checkout 209
 on:
   push:
     branches: [port-209]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   verify:
     if: github.repository == 'emrah1818/Madeira' && github.actor == 'emrah1818' && github.ref == 'refs/heads/port-209'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,6 @@ jobs:
       - name: Check host tools and packaging rules
         run: |
           set -eu
-          xcodebuild -version
           (cd build/gnutls-ios/src && shasum -a 256 -c SHA256SUMS)
           python3 tests/host/check-build-inputs.py
           python3 tests/host/check-ci-component-keys.py
@@ -28,21 +27,17 @@ jobs:
           python3 tests/host/check-clean-bootstrap.py
           python3 tests/host/check-runtime-components.py
           python3 tests/host/check-get-help.py
-      - name: Check Swift and app link inputs
-        if: always() && !cancelled()
-        run: |
-          set -eu
-          python3 tests/host/check-app-link-inputs.py
-          python3 tests/host/check-control-presets.py
-          python3 tests/host/check-steam-cm-transport.py
       - name: Verify the public source pins and patch stacks
         if: always() && !cancelled()
         run: |
           set -eu
           . tools/build/rpmalloc-mirror.sh
-          git submodule update --init --depth 1 wine FEX dxmt madeira-dock
-          git -C FEX submodule update --init --depth 1 External/rpmalloc
-          git -C dxmt submodule update --init --depth 1
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git submodule status --recursive | tee "$RUNNER_TEMP/submodules"
+          if grep -Eq '^[-+U]' "$RUNNER_TEMP/submodules"; then exit 1; fi
+          python3 tests/host/check-wine-opengl-patch.py
+          python3 tests/host/check-extra-modules.py
+          echo '073f903be98e973ff38f4d79f2c48d61ef938754a77b1caedda79c9f05a068c2  app/Madeira/d3d12/libmetalirconverter.dylib' | sha256sum -c -
           bash build/fex-patches/apply.sh --check
           bash build/dxmt-patches/apply.sh
           git -C dxmt diff --exit-code

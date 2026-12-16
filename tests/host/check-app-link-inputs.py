@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     native_build = (root / 'build/ntdll-unix/build.sh').read_text()
     tls_check = native_build[native_build.index('if [ ${#GNUTLS_DEFS[@]} -gt 0 ]; then'):
                              native_build.index('# OpenGL:')]
+    # Wine 11.22 moved bcrypt to the Windows side (libs/symcrypt): only secur32
+    # and crypt32 still build unix libraries with the two call tables.
+    TLS_MODULES = ['secur32', 'crypt32']
     tls_probe = 'set -euo pipefail\nOBJ_DIR=$1\nGNUTLS_DEFS=(enabled)\n' + tls_check
 
     def compile_tls(module, missing=None):
@@ -53,17 +56,17 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
         subprocess.run(['xcrun', 'clang', '-x', 'c', '-c', '-', '-o', str(folder / f'{module}_unixlib.o')],
                        input=source, text=True, check=True)
 
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         compile_tls(module)
     result = subprocess.run(['bash', '-c', tls_probe, 'tls-probe', str(folder)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         for table in ['unix_call_funcs', 'unix_call_wow64_funcs']:
             compile_tls(module, f'{module}_{table}')
             result = subprocess.run(['bash', '-c', tls_probe, 'tls-probe', str(folder)], capture_output=True, text=True)
             assert result.returncode != 0 and f'{module} did not build its {table} table' in result.stderr, result.stderr
         compile_tls(module)
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         (folder / f'{module}_unixlib.o').unlink()
     result = subprocess.run(['bash', '-c', tls_probe.replace('GNUTLS_DEFS=(enabled)', 'GNUTLS_DEFS=()'),
                              'tls-probe', str(folder)], capture_output=True, text=True)

@@ -7,6 +7,7 @@ TC="$R/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin"
 export PATH="$TC:$PATH"
 export JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 bash "$R/tools/build/build-wine.sh"
+bash "$R/build/wine-pe/dwrite/apply.sh"
 modules=()
 while IFS= read -r name; do
     [ "$name" = ntdll ] || modules+=("$name")

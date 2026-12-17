@@ -1,0 +1,15 @@
+Upstream https://github.com/wine-mirror/wine/commit/208d17c5b4ccd4d8bafb759e6ee7fea24215717d
+
+diff --git a/dlls/dwrite/font.c b/dlls/dwrite/font.c
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -4921,6 +4921,8 @@ static HRESULT eudc_collection_add_family(IDWriteFactory7 *factory, struct dwrit
+     hr = init_fontfamily_data(names, &family_data);
+     IDWriteLocalizedStrings_Release(names);
+-    if (hr != S_OK) {
++    if (hr != S_OK)
++    {
++        IDWriteFontFileStream_Release(stream);
+         IDWriteFontFile_Release(file);
+         return hr;
+     }

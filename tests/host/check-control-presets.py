@@ -225,7 +225,7 @@ canvas = function(content, 'private func editorCanvas(')
 zones_src = (app / 'GestureZones.swift').read_text()
 panel_geometry = ('enum MappingPanel {\n    struct Placement { var center: CGPoint; var size: CGSize }\n'
                   # 209: the type-styled (HIG) panel is behind MADEIRA_CONTROL_PANEL_HIG, off by default
-                  + '    static var higEnabled: Bool { false }\n'
+                  + '    static var higEnabled = false\n'
                   + function(content, 'static func frame(control: TouchControl, screen: CGSize) -> CGRect {') + '\n'
                   + function(content, 'static func placement(control: TouchControl, screen: CGSize, radius r: CGFloat) -> Placement {')
                   + '\n}\nenum GestureZonePanel {\n'
@@ -299,12 +299,19 @@ editor.controls = []; editor.selected = nil; editorZones.selected = nil
 require(!editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: 400, y: 30)), "the top bar's taps never reach the dismissal")
 require(!editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: 10, y: 60)), "the top bar strip spans the screen")
 require(editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: 400, y: 80)), "below the top bar dismisses")
+require(!editorCanvas(canvasScreen, top: 24).contains(CGPoint(x: 400, y: 80)), "safe area extends toolbar")
+require(editorCanvas(canvasScreen, top: 24).contains(CGPoint(x: 400, y: 96)), "below safe area dismisses")
 var panelControl = TouchControl(); panelControl.nx = 0.2; panelControl.ny = 0.2
 editor.controls = [panelControl]; editor.selected = panelControl.id
 let panelFrame = MappingPanel.frame(control: panelControl, screen: canvasScreen)
 require(!editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: panelFrame.midX, y: panelFrame.midY)), "an open control panel's taps stay with the panel")
 require(!editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: panelFrame.minX + 2, y: panelFrame.maxY - 2)), "the panel's corner stays with the panel")
 require(editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: 790, y: 390)), "outside the panel still dismisses")
+MappingPanel.higEnabled = true
+let largePanel = MappingPanel.frame(control: panelControl, screen: canvasScreen)
+require(largePanel.height > panelFrame.height, "type-styled panel uses the larger layout")
+require(!editorCanvas(canvasScreen, top: 24).contains(CGPoint(x: largePanel.midX, y: largePanel.maxY - 2)), "type-styled panel stays interactive")
+MappingPanel.higEnabled = false
 editor.selected = nil
 require(editorCanvas(canvasScreen, top: 0).contains(CGPoint(x: panelFrame.midX, y: panelFrame.midY)), "a closed panel does not block dismissal")
 var panelZone = GestureZone(); panelZone.x = 0.0; panelZone.w = 0.2

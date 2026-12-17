@@ -186,13 +186,18 @@ class RuntimeTests(unittest.TestCase):
                 self.write(f'wine/dlls/{Path(path).stem}/Makefile.in',
                            f'MODULE = {Path(path).name}\nENABLE_ARCHS = i386\n'.encode())
         for name in ['ntdll', 'kernelbase', 'explorerframe', 'wow64', 'wow64win',
-                     'advpack', 'bluetoothapis', 'dbgcore', 'evr', 'msttsengine', 'sapi']:
+                     'advpack', 'bluetoothapis', 'dbgcore', 'evr', 'msttsengine', 'sapi',
+                     'comctl32_v6', 'mfasfsrcsnk', 'mfmp4srcsnk', 'mfsrcsnk', 'msauddecmft',
+                     'msmpeg2vdec', 'srvcli', 'winedmo', 'wkscli']:
             self.write(f'wine/dlls/{name}/Makefile.in', f'MODULE = {name}.dll\n'.encode())
         for directory, name in [('wineconsole', 'wineconsole.exe'), ('chcp.com', 'chcp.com')]:
             self.write(f'wine/programs/{directory}/Makefile.in', f'MODULE = {name}\n'.encode())
         (self.root / 'app/Madeira/arm64ec-windows/explorerframe.dll').unlink()
         self.assertIn(('dlls/explorerframe/arm64ec-windows/explorerframe.dll',
                        'explorerframe.dll', 'explorerframe'), targets.targets('arm64ec'))
+        (self.root / 'app/Madeira/arm64ec-windows/winedmo.dll').unlink()
+        self.assertIn(('dlls/winedmo/arm64ec-windows/winedmo.dll', 'winedmo.dll', 'winedmo'),
+                      targets.targets('arm64ec'))
         selected = targets.targets('arm64ec', {'kernelbase.dll'})
         self.assertEqual([name for _, name, _ in selected], ['kernelbase.dll'])
         legacy = self.root / 'app/Madeira/arm64ec-windows/d3d8.dll'

@@ -98,7 +98,16 @@
       "arm64ec-windows/sapi.dll",
       "arm64ec-windows/wineconsole.exe",
       "arm64ec-windows/chcp.com",
-      "aarch64-windows/wineios.drv"
+      "aarch64-windows/wineios.drv",
+      "arm64ec-windows/comctl32_v6.dll",
+      "arm64ec-windows/mfasfsrcsnk.dll",
+      "arm64ec-windows/mfmp4srcsnk.dll",
+      "arm64ec-windows/mfsrcsnk.dll",
+      "arm64ec-windows/msauddecmft.dll",
+      "arm64ec-windows/msmpeg2vdec.dll",
+      "arm64ec-windows/srvcli.dll",
+      "arm64ec-windows/winedmo.dll",
+      "arm64ec-windows/wkscli.dll"
     ],
     "prebuilt": [
       "aarch64-windows/child-test.exe",

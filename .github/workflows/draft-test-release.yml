@@ -13,9 +13,9 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: '49959706622'
+  RUN_ID: '50013826884'
   TAG: '0.2.003-test'
-  ASSET: 'Madeira-wine12.ipa'
+  ASSET: 'Madeira-209-checked.ipa'
 
 jobs:
   draft:

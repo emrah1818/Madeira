@@ -70,6 +70,12 @@ def verify_ipa(path, tree, review):
             raise ValueError('Unexpected bundle identifier')
         if review and info['CFBundleShortVersionString'] != '0.2.209':
             raise ValueError('Unexpected review version')
+        if review:
+            for name in ('MadeiraJITHelper', 'MadeiraMemoryHost'):
+                helper = plistlib.loads(archive.read(prefix + f'PlugIns/{name}.appex/Info.plist'))
+                for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+                    if helper[key] != info[key]:
+                        raise ValueError(f'{name} has a different {key}')
         if json.loads(archive.read(prefix + 'runtime-build.json'))['tree'] != tree:
             raise ValueError('IPA source tree does not match the selected commit')
 

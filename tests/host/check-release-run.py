@@ -44,7 +44,10 @@ class ReleaseTest(unittest.TestCase):
             prefix = 'Payload/Madeira.app/'
             with zipfile.ZipFile(data, 'w') as archive:
                 archive.writestr(prefix+'Info.plist', plistlib.dumps(dict(
-                    CFBundleIdentifier=bundle, CFBundleShortVersionString='0.2.209')))
+                    CFBundleIdentifier=bundle, CFBundleShortVersionString='0.2.209', CFBundleVersion='210')))
+                for helper in ('MadeiraMemoryHost', 'MadeiraJITHelper'):
+                    archive.writestr(prefix+f'PlugIns/{helper}.appex/Info.plist', plistlib.dumps(dict(
+                        CFBundleShortVersionString='0.2.209', CFBundleVersion='210')))
                 archive.writestr(prefix+'runtime-build.json', json.dumps({'tree': tree}))
             if ok:
                 mod['verify_ipa'](data, 'abc', True)

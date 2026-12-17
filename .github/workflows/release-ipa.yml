@@ -23,22 +23,21 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'))
+    env:
+      BUILD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      REQUESTED_RUN: ${{ github.event.workflow_run.id }}
     runs-on: ubuntu-latest
+    timeout-minutes: 225
     steps:
-      - name: Find the build
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require this commit's successful Build IPA
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            id="${{ github.event.workflow_run.id }}"
-          else
-            id=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" -q '.workflow_runs[0].id')
-          fi
-          sha=$(gh api "repos/${{ github.repository }}/actions/runs/$id" -q .head_sha)
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        run: python3 tools/build/release-run.py find
       - uses: actions/download-artifact@v4
         with:
           name: Madeira-ipa
@@ -49,9 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          f=$(find ipa -name '*.ipa' | head -1)
-          test -n "$f"
-          cp "$f" Madeira.ipa
+          set -euo pipefail
+          python3 tools/build/release-run.py verify
+          cp ipa/Madeira.ipa Madeira.ipa
           notes="Build ${{ steps.run.outputs.id }} of ${{ steps.run.outputs.sha }}. On the iPad: download Madeira.ipa, then install it with siboot (Custom .ipa)."
           if gh release view latest -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload latest Madeira.ipa --clobber -R "${{ github.repository }}"

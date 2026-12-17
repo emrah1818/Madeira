@@ -18,41 +18,18 @@ permissions:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 225
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: false
-      - name: Find the build
+          persist-credentials: false
+      - name: Require this commit's successful Build IPA
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -eu
-          # The "Build IPA" run of this commit; wait while it is queued or running.
-          for attempt in $(seq 1 110); do
-            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=1" \
-                    -q '.workflow_runs[0] | select(.) | "\(.id) \(.status) \(.conclusion)"')
-            if [ -z "$run" ]; then
-              echo "No Build IPA run for $SHA yet (attempt $attempt)"
-            else
-              set -- $run
-              echo "Build IPA run $1 for $SHA: $2 ${3:-}"
-              if [ "$2" = completed ]; then
-                if [ "${3:-}" != success ]; then
-                  echo "::error::The Build IPA run of $SHA ended as '${3:-}'. Start it again (or push again), then rerun this workflow."
-                  exit 1
-                fi
-                echo "id=$1" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            fi
-            sleep 60
-          done
-          echo "::error::The Build IPA run of $SHA did not finish in time."
-          exit 1
+        run: python3 tools/build/release-run.py find
       - uses: actions/download-artifact@v4
         with:
           name: Madeira-ipa
@@ -63,11 +40,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp "$(find ipa -name '*.ipa' | head -1)" Madeira.ipa
+          set -euo pipefail
+          python3 tools/build/release-run.py verify
+          cp ipa/Madeira.ipa Madeira.ipa
           (cd games && zip -r ../Digimon-Story-Time-Stranger-iPad.zip digimon-story-time-stranger)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > existing-tags
           for notes in docs/releases/v*.md; do
+            test -f "$notes" || continue
             TAG=$(basename "$notes" .md)
-            if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then continue; fi
+            if grep -Fqx "$TAG" existing-tags; then continue; fi
             gh release create "$TAG" Madeira.ipa Digimon-Story-Time-Stranger-iPad.zip \
               --target "${{ github.sha }}" \
               --title "Madeira ${TAG#v} – Digimon Story Time Stranger (iPad Air 11\" M3)" \

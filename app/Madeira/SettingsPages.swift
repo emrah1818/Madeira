@@ -380,6 +380,8 @@ struct SettingsCreditsSection: View {
         } header: { Text("Credits") } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Madeira is built on Wine, FEX-Emu, DXMT by Feifan He (3Shain) with the Direct3D 9 frontend by David Acevedo (dacevedo12), rpmalloc by Mattias Jansson, StikDebug, StikJIT and idevice. Thank you to everyone who contributes to these projects.")
+                // LICENSE-BCD.md section 4(b)2: required on the Credits screen.
+                Text(verbatim: "Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)")
             }
         }
     }

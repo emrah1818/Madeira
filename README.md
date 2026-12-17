@@ -70,7 +70,8 @@ are, unmodified, inside a single iOS app.
 
 ### Screenshots and performance
 
-Measured on the iPad Air 11" (M3) with Madeira's performance overlay. Render
+Measured with **Madeira 0.2.002** on the iPad Air 11" (M3) with Madeira's performance overlay
+(no measurements for the 0.2.209-based build yet). Render
 resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
 
 | | |
@@ -325,7 +326,8 @@ laufen unverändert in einer einzigen iOS-App.
 
 ### Screenshots und Leistung
 
-Gemessen auf dem iPad Air 11" (M3) mit Madeiras Leistungsanzeige.
+Gemessen mit **Madeira 0.2.002** auf dem iPad Air 11" (M3) mit Madeiras Leistungsanzeige
+(für die Version auf Basis von 0.2.209 gibt es noch keine Messwerte).
 Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *native, Fit*.
 
 | | |

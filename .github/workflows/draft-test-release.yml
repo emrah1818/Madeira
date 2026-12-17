@@ -14,7 +14,8 @@ permissions:
 
 env:
   RUN_ID: '49959706622'
-  TAG: '0.2.003-test-wine12'
+  TAG: '0.2.003-test'
+  ASSET: 'Madeira-wine12.ipa'
 
 jobs:
   draft:
@@ -43,11 +44,11 @@ jobs:
         run: |
           set -eu
           f=$(find ipa -name '*.ipa' | head -1); test -n "$f"
-          cp "$f" Madeira.ipa
-          ls -l Madeira.ipa
+          cp "$f" "${ASSET:-Madeira.ipa}"
+          ls -l "${ASSET:-Madeira.ipa}"
           notes="TEST BUILD (draft, not published). Like 0.2.003-test plus 16 Wine 12.0-rc2 fixes (Media Foundation, winegstreamer, winhttp). Madeira on the Nightly 0.2.209 base with WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor and the real memory limit in the FPS overlay. Build $RUN_ID of $SHA (branch port-209). Install with siboot (Custom .ipa)."
           if gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | .id" | grep -q .; then
-            gh release upload "$TAG" Madeira.ipa --clobber -R "${{ github.repository }}"
+            gh release upload "$TAG" "${ASSET:-Madeira.ipa}" --clobber -R "${{ github.repository }}"
           else
             gh release create "$TAG" Madeira.ipa --draft --target "$SHA" \
               --title "Madeira $TAG (draft)" --notes "$notes" -R "${{ github.repository }}"

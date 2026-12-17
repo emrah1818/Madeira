@@ -1,11 +1,7 @@
 name: Release version
 
-# Each docs/releases/<tag>.md without a release yet becomes one, tagged here
-# (the tag is created by the release): the IPA of the "Build IPA" run of this
-# very commit (waited for while it runs), the Digimon kit from games/, and
-# those notes. An older build is never used: that put the IPA of an earlier
-# commit into v0.2.001 and v0.2.002, whose own builds were still running or
-# had been cancelled by a newer push.
+# Only the tag matching the verified IPA can use this commit's notes.
+# Never backfill older missing releases with the currently built IPA.
 on:
   push:
     branches: [main]
@@ -41,16 +37,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 tools/build/release-run.py verify
+          TAG=$(python3 tools/build/release-run.py verify)
+          notes="docs/releases/$TAG.md"
+          if ! test -s "$notes"; then echo "No notes for $TAG"; exit 0; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > existing-tags
+          if grep -Fqx "$TAG" existing-tags; then exit 0; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > tags
+          if grep -Fqx "$TAG" tags; then echo "Tag $TAG exists without release"; exit 1; fi
           cp ipa/Madeira.ipa Madeira.ipa
           (cd games && zip -r ../Digimon-Story-Time-Stranger-iPad.zip digimon-story-time-stranger)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > existing-tags
-          for notes in docs/releases/v*.md; do
-            test -f "$notes" || continue
-            TAG=$(basename "$notes" .md)
-            if grep -Fqx "$TAG" existing-tags; then continue; fi
-            gh release create "$TAG" Madeira.ipa Digimon-Story-Time-Stranger-iPad.zip \
-              --target "${{ github.sha }}" \
-              --title "Madeira ${TAG#v} – Digimon Story Time Stranger (iPad Air 11\" M3)" \
-              --notes-file "$notes" -R "${{ github.repository }}"
-          done
+          gh release create "$TAG" Madeira.ipa Digimon-Story-Time-Stranger-iPad.zip \
+            --target "${{ github.sha }}" \
+            --title "Madeira ${TAG#v} – Digimon Story Time Stranger (iPad Air 11\" M3)" \
+            --notes-file "$notes" -R "${{ github.repository }}"

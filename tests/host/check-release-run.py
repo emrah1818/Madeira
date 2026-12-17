@@ -37,6 +37,21 @@ class ReleaseTest(unittest.TestCase):
         with patch.dict(mod['wait'].__globals__, api=lambda _: {'workflow_runs': next(responses)}), patch('time.sleep'):
             self.assertEqual(mod['wait'](repo, 'main', 'abc', False, None), 17)
 
+    def test_draft_waits_for_both_checks(self):
+        def review(i, workflow, event):
+            return dict(run, id=i, path='.github/workflows/' + workflow,
+                        head_branch='port-209', event=event)
+        build = review(21, 'build.yml', 'workflow_dispatch')
+        linux = review(22, 'verify-209.yml', 'push')
+        mac = review(23, 'verify-209-macos.yml', 'push')
+        responses = iter([[build, linux], [build, linux, mac]])
+        with patch.dict(mod['wait'].__globals__, api=lambda _: {'workflow_runs': next(responses)}), patch('time.sleep') as sleep:
+            self.assertEqual(mod['wait'](repo, 'port-209', 'abc', True, None), 21)
+            sleep.assert_called_once()
+        with patch.dict(mod['wait'].__globals__, api=lambda _: {'workflow_runs': [build, linux, dict(mac, conclusion='failure')]}):
+            with self.assertRaises(ValueError):
+                mod['wait'](repo, 'port-209', 'abc', True, None)
+
     def test_ipa(self):
         for bundle, tree, ok in [('com.willfaust.madeora', 'abc', True), ('other', 'abc', False),
                                  ('com.willfaust.madeora', 'old', False)]:
@@ -50,7 +65,7 @@ class ReleaseTest(unittest.TestCase):
                         CFBundleShortVersionString='0.2.209', CFBundleVersion='210')))
                 archive.writestr(prefix+'runtime-build.json', json.dumps({'tree': tree}))
             if ok:
-                mod['verify_ipa'](data, 'abc', True)
+                self.assertEqual(mod['verify_ipa'](data, 'abc', True), 'v0.2.209')
             else:
                 with self.assertRaises(ValueError):
                     mod['verify_ipa'](data, 'abc', True)

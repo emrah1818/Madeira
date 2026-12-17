@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -78,6 +79,10 @@ def verify_ipa(path, tree, review):
                         raise ValueError(f'{name} has a different {key}')
         if json.loads(archive.read(prefix + 'runtime-build.json'))['tree'] != tree:
             raise ValueError('IPA source tree does not match the selected commit')
+        version = info['CFBundleShortVersionString']
+        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+            raise ValueError('Unsupported marketing version')
+        return 'v' + version
 
 
 if __name__ == '__main__':
@@ -91,6 +96,6 @@ if __name__ == '__main__':
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
             print(f'id={number}\nsha={sha}', file=out)
     elif sys.argv[1] == 'verify':
-        verify_ipa(Path('ipa/Madeira.ipa'), api('git/commits/' + sha)['tree']['sha'], review)
+        print(verify_ipa(Path('ipa/Madeira.ipa'), api('git/commits/' + sha)['tree']['sha'], review))
     else:
         raise SystemExit('Expected find or verify')

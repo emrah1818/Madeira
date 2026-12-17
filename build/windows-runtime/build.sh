@@ -30,10 +30,17 @@ for arch in arm64ec aarch64; do
     X="$W/dxmt-$arch.ini"
     sed "s|@GLOBAL_SOURCE_ROOT@|$R|g" "$R/dxmt/build-$arch-win.txt" > "$X"
     # ntdll/winecrt0/dbghelp import libraries are produced by the Wine targets.
+    # Wine 11.22's libwinecrt0 (arm64ec.o) and llvm-mingw's libmingwex (chpe.o) both
+    # define the ARM64EC indirect-call helper __icall_helper_arm64ec, the same few
+    # instructions; winemetal and d3d9shim link both, so lld keeps the first one.
+    link=()
+    [ "$arch" != arm64ec ] || link=(-Dc_link_args=-Wl,--allow-multiple-definition
+                                    -Dcpp_link_args=-Wl,--allow-multiple-definition)
     if [ ! -f "$B/build.ninja" ]; then
         SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
             --cross-file "$X" --native-file "$R/dxmt/build-osx.txt" --buildtype release \
-            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false
+            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
+            "${link[@]+"${link[@]}"}"
     fi
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C "$B" -j "$JOBS"
     DEST="$R/app/Madeira/$arch-windows"

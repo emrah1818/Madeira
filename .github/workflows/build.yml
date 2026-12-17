@@ -36,6 +36,15 @@ jobs:
       ipaenv: ${{ steps.sdk.outputs.ipa }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify the pinned iOS Rust toolchain before building
+        working-directory: build/rppairing-ios
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios
+          rustc --version
+          test "$(rustc --version | cut -d" " -f2)" = 1.100.1
+          rustup target list --installed | grep -Fx aarch64-apple-ios
+          cargo check --locked --target aarch64-apple-ios
       - name: Check build reuse rules
         run: |
           python3 tests/host/check-build-inputs.py

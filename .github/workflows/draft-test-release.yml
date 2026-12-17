@@ -1,56 +1,85 @@
 name: Draft test release 209
-
-# Puts the IPA of one Build IPA run on port-209 into a DRAFT release (only the
-# repository owner sees it; nothing is published). Change RUN_ID / TAG and push
-# this file to make another one.
 on:
   push:
     branches: [port-209]
-    paths: ['.github/workflows/draft-test-release.yml']
 
-permissions:
-  contents: write
-  actions: read
+permissions: {}
 
-env:
-  RUN_ID: '50013826884'
-  TAG: '0.2.003-test'
-  ASSET: 'Madeira-209-checked.ipa'
+concurrency:
+  group: draft-test-209
+  cancel-in-progress: false
 
 jobs:
-  draft:
-    if: github.repository == 'emrah1818/Madeira' && github.ref == 'refs/heads/port-209'
+  dispatch:
+    if: github.repository == 'emrah1818/Madeira' && github.actor == 'emrah1818' && github.ref == 'refs/heads/port-209' && contains(github.event.head_commit.message, '[test-ipa-209]')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - name: Check the build
+      - name: Dispatch Build IPA on the reviewed branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
-          gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID" \
-            -q '"\(.head_branch) \(.head_sha) \(.status) \(.conclusion)"' | tee run.txt
-          read -r branch sha status conclusion < run.txt
-          test "$branch" = port-209 && test "$status" = completed && test "$conclusion" = success
-          echo "SHA=$sha" >> "$GITHUB_ENV"
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/port-209" -q .object.sha)" = "$GITHUB_SHA"
+          gh workflow run build.yml --ref port-209 -R "$GITHUB_REPOSITORY"
+  wait:
+    needs: dispatch
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.build.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Wait for both Verify runs and the same-commit IPA
+        id: build
+        env:
+          REVIEW: '1'
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/build/release-run.py find
+  draft:
+    needs: wait
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REVIEW: '1'
+      DRAFT_ID: '485699591'
+      ASSET: Madeira-review-${{ needs.wait.outputs.run }}.ipa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: Madeira-ipa
           path: ipa
-          run-id: ${{ env.RUN_ID }}
+          run-id: ${{ needs.wait.outputs.run }}
           github-token: ${{ github.token }}
-      - name: Create or update the draft
+      - name: Append one verified asset to the existing draft only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
-          f=$(find ipa -name '*.ipa' | head -1); test -n "$f"
-          cp "$f" "${ASSET:-Madeira.ipa}"
-          ls -l "${ASSET:-Madeira.ipa}"
-          notes="TEST BUILD (draft, not published). Like 0.2.003-test plus 16 Wine 12.0-rc2 fixes (Media Foundation, winegstreamer, winhttp). Madeira on the Nightly 0.2.209 base with WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor and the real memory limit in the FPS overlay. Build $RUN_ID of $SHA (branch port-209). Install with siboot (Custom .ipa)."
-          if gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | .id" | grep -q .; then
-            gh release upload "$TAG" "${ASSET:-Madeira.ipa}" --clobber -R "${{ github.repository }}"
-          else
-            gh release create "$TAG" Madeira.ipa --draft --target "$SHA" \
-              --title "Madeira $TAG (draft)" --notes "$notes" -R "${{ github.repository }}"
-          fi
-          gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | [.draft, .html_url] | @tsv"
+          set -euo pipefail
+          python3 tools/build/release-run.py verify
+          endpoint="repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID"
+          gh api "$endpoint" > before.json
+          jq -e --arg asset "$ASSET" '.draft == true and .tag_name == "0.2.003-test" and
+            all(.assets[]; .name != $asset)' before.json >/dev/null
+          digest="sha256:$(sha256sum ipa/Madeira.ipa | cut -d" " -f1)"
+          curl --fail-with-body --silent --show-error -o result.json \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @ipa/Madeira.ipa "https://uploads.github.com/$endpoint/assets?name=$ASSET"
+          gh api "$endpoint" > after.json
+          jq -e --arg asset "$ASSET" --arg digest "$digest" --slurpfile before before.json '
+            .draft == true and .tag_name == "0.2.003-test" and
+            (([$before[0].assets[].id] - [.assets[].id]) == []) and
+            any(.assets[]; .name == $asset and .state == "uploaded" and .digest == $digest)' after.json
+          echo "$ASSET $digest"

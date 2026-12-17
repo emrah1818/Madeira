@@ -83,5 +83,12 @@ LUAJIT_SRC="$LUA" bash "$R/build/luajit-x64/build.sh"
 # The source archive omits both sets of DLLs. Stage them before dependency checks.
 bash "$R/build/sdl3/build.sh"
 OAL_TAG=dc7d7054a5b4f3bec1dc23a42fd616a0847af948 bash "$R/build/openal-soft/build.sh"
+# Keep alternative implementations out of the default DLL search names.
+if [ "${MADEIRA_OPTIN_BUILD:-1}" != 0 ]; then
+    bash "$R/build/wine-pe/build-optin-dlls.sh"
+    if [ -z "${OPTIN_NAMES+x}${OPTIN_PATCHED+x}" ]; then
+        python3 "$R/build/windows-runtime/targets.py" check-optin
+    fi
+fi
 python3 "$R/build/windows-runtime/targets.py" closure
 python3 "$R/build/windows-runtime/check-legacy.py"

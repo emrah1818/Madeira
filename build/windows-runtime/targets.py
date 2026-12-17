@@ -12,6 +12,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 DXMT = {'d3d9.dll', 'd3d9shim.dll', 'd3d9-emulated.dll', 'd3d10core.dll',
         'd3d11.dll', 'dxgi.dll', 'winemetal.dll', 'nvapi64.dll'}
+# Built separately under their opt-in names by build-optin-dlls.sh.
+OPTIN = {name + '-optin.dll' for name in (
+    'avicap32', 'combase', 'dxdiagn', 'gamingtcui', 'mfplay', 'ntdsapi', 'xpsprint')}
 CUSTOM = {'faultrep.dll', 'madeira_d3d12.dll', 'xtajit64.dll', 'xtajit.dll',
           'sdl3.dll', 'sdl3-notices.txt',
           'dockhost.exe', 'dock-notices.txt', 'wineios.drv', 'tftrace-x64.dll'}
@@ -39,6 +42,8 @@ def targets(arch, names=None, *, optional_skips=None):
     for dest in sorted(farm / name for name in names):
         name = dest.name.lower()
         dxmt = DXMT if arch == 'arm64ec' else {'d3d11.dll', 'dxgi.dll', 'winemetal.dll'}
+        if arch == 'arm64ec' and full and name in OPTIN:
+            continue
         if name in dxmt | CUSTOM or (arch == 'arm64ec' and name in {'d3d12.dll', 'd3d12core.dll'}):
             continue
         # farm files installed under another name than their Wine module's (build-modules.sh)
@@ -122,6 +127,12 @@ def close_imports():
 
 
 def main():
+    if sys.argv[1:] == ['check-optin']:
+        missing = [f for f in sorted(OPTIN)
+                   if not (ROOT / 'app/Madeira/arm64ec-windows' / f).is_file()]
+        if missing:
+            raise ValueError(f'Missing 209 opt-in binaries: {missing}')
+        return
     if sys.argv[1:] == ['closure']:
         close_imports()
         return

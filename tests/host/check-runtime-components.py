@@ -198,6 +198,9 @@ class RuntimeTests(unittest.TestCase):
         (self.root / 'app/Madeira/arm64ec-windows/winedmo.dll').unlink()
         self.assertIn(('dlls/winedmo/arm64ec-windows/winedmo.dll', 'winedmo.dll', 'winedmo'),
                       targets.targets('arm64ec'))
+        for name in targets.OPTIN:
+            self.write('app/Madeira/arm64ec-windows/' + name, pe(0x8664))
+        self.assertFalse(targets.OPTIN & {item[1] for item in targets.targets('arm64ec')})
         selected = targets.targets('arm64ec', {'kernelbase.dll'})
         self.assertEqual([name for _, name, _ in selected], ['kernelbase.dll'])
         legacy = self.root / 'app/Madeira/arm64ec-windows/d3d8.dll'

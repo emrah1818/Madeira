@@ -1699,6 +1699,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = MadeiraMemoryHost/MemoryHost.entitlements;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 201;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MadeiraMemoryHost/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1707,6 +1708,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
+				MARKETING_VERSION = 0.2.201;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).MemoryHost";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -1722,6 +1724,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = MadeiraMemoryHost/MemoryHost.entitlements;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 201;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MadeiraMemoryHost/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1730,6 +1733,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
+				MARKETING_VERSION = 0.2.201;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).MemoryHost";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

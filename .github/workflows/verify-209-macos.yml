@@ -2,13 +2,6 @@ name: Verify 209 source integration (macOS)
 on:
   push:
     branches: [port-209]
-    paths:
-      - '.github/workflows/verify-209-macos.yml'
-      - 'build/dxmt-patches/**'
-      - 'tests/host/**'
-      - 'app/**'
-      - 'build/ntdll-unix/**'
-      - 'build/rppairing-ios/**'
 permissions:
   contents: read
 jobs:
@@ -59,3 +52,10 @@ jobs:
           python3 build/windows-runtime/targets.py arm64ec list > "$RUNNER_TEMP/arm64ec.list"
           python3 build/windows-runtime/targets.py aarch64 list > "$RUNNER_TEMP/aarch64.list"
           wc -l "$RUNNER_TEMP/"*.list
+          grep -Fq '$(SYMCRYPT_PE_LIBS)' wine/dlls/bcrypt/Makefile.in
+          bash build/wine-pe/dwrite/apply.sh --check
+          python3 build/windows-runtime/check-legacy.py
+      - name: Check pinned pairing dependencies for iOS
+        if: always() && !cancelled()
+        working-directory: build/rppairing-ios
+        run: cargo check --locked --target aarch64-apple-ios

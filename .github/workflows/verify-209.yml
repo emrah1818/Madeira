@@ -2,10 +2,6 @@ name: Verify portable Swift tests 209
 on:
   push:
     branches: [port-209]
-    paths:
-      - '.github/workflows/verify-209.yml'
-      - 'app/**'
-      - 'tests/host/**'
 permissions:
   contents: read
 jobs:
@@ -27,3 +23,15 @@ jobs:
       - name: Check Steam transport using simulated connections
         if: always() && !cancelled()
         run: python3 tests/host/check-steam-cm-transport.py
+
+      - name: Test release selection, memory warnings and JIT coordination
+        if: always() && !cancelled()
+        run: |
+          set -eu
+          python3 tests/host/check-release-run.py
+          python3 tests/host/check-ipa-review.py
+          python3 tests/host/check-port-209.py
+          python3 tests/host/check-jit-method.py
+          python3 tests/host/check-jit-pairing.py
+          python3 tests/host/check-jit-port-probe.py
+          bash tests/host/check-dxmt-crt.sh

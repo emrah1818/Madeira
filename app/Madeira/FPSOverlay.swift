@@ -3,6 +3,22 @@ import UIKit
 import QuartzCore
 import os
 
+/// Wine runs on a thread of this app. MemoryHost can donate pages, but
+/// the relevant limit here is the app's current budget, not physical RAM.
+private struct AppMemorySample {
+    let footprint: UInt64
+    let available: UInt64
+    var headroomMB: Int { Int(available >> 20) }
+    var low: Bool { headroomMB <= 384 }
+    var critical: Bool { headroomMB <= 128 }
+    var label: String {
+        let used = footprint >> 20
+        // Zero can mean the limit was exceeded. Do not invent spare capacity.
+        guard available != 0 else { return "\(used)/—MB" }
+        return "\(used)/\((footprint + available) >> 20)MB"
+    }
+}
+
 /// Frame-rate intent for the ProMotion panel. CAMetalLayer presents alone
 /// don't express one: iOS parks the display at 60Hz and only promotes on
 /// touch (observed 2026-07-05: MAX mode ran 60 except ~119 bursts while
@@ -280,31 +296,14 @@ struct FPSOverlay: View {
     @State private var samples: [(t: CFAbsoluteTime, c: UInt64)] = []
     private let bufferCapacity = 50  // 5s @ 100ms
     /// ml606: live phys_footprint in MB, refreshed on the 250ms display tick.
-    @State private var memMB: Int = 0
+    @State private var memory: AppMemorySample?
     @State private var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
     /// iOS sent a memory warning (UIApplication.didReceiveMemoryWarningNotification) in the last
     /// 10 s: memoryWarningUntil is when it stops counting, checked on the 250ms display tick.
     @State private var memoryWarning = false
     @State private var memoryWarningUntil: CFAbsoluteTime = 0
 
-    /// How much more phys_footprint iOS allows before it jetsams Madeira. The limit
-    /// depends on the device and the entitlements (4096 MB on older devices, about
-    /// 8 GB on an 8 GB iPad with the increased-memory-limit entitlement), so it is
-    /// read, not assumed: os_proc_available_memory() is the headroom the kernel
-    /// judges against, and phys_footprint plus it is the real limit.
-    @State private var memHeadroomMB: Int = 0
-    /// Used only where os_proc_available_memory() answers 0 (no limit known).
-    private static let fallbackLimitMB = 4096
-
-    private func readHeadroomMB(footprintMB: Int) -> Int {
-        let available = Int(os_proc_available_memory() >> 20)
-        return available > 0 ? available : Self.fallbackLimitMB - footprintMB
-    }
-
-    /// The jetsam limit this device and signature give Madeira, in MB.
-    private var memLimitMB: Int { memMB + memHeadroomMB }
-
-    private func readFootprintMB() -> Int {
+    private func readMemory() -> AppMemorySample? {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let kr = withUnsafeMutablePointer(to: &info) {
@@ -312,15 +311,15 @@ struct FPSOverlay: View {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
-        guard kr == KERN_SUCCESS else { return 0 }
-        return Int(info.phys_footprint / (1024 * 1024))
+        guard kr == KERN_SUCCESS else { return nil }
+        return AppMemorySample(footprint: UInt64(info.phys_footprint),
+                               available: UInt64(os_proc_available_memory()))
     }
 
     /// Headroom-based, because the absolute number means nothing without the
     /// ceiling: green >768MB free, yellow >384MB, orange >128MB, red below.
     private var memColor: Color {
-        let free = memHeadroomMB
-        if memMB == 0 { return .secondary }
+        guard let free = memory?.headroomMB else { return .secondary }
         if free > 768 { return .green }
         if free > 384 { return .yellow }
         if free > 128 { return .orange }
@@ -346,12 +345,7 @@ struct FPSOverlay: View {
                 .cornerRadius(6)
             } else if visible {
                 HStack(spacing: 8) {
-                    // ml606: live phys_footprint — the SAME number jetsam kills on.
-                    // ml605 died at 4080MB against a 4096MB limit with no warning
-                    // of any kind in the log, so having it on screen turns "it
-                    // vanished" into "we watched it climb".
-                    // Footprint / limit: the limit is this device's (memLimitMB), not a fixed 4096.
-                    Text(memHeadroomMB > 0 ? "\(memMB)/\(memLimitMB)MB" : "\(memMB)MB")
+                    Text(memory?.label ?? "—MB")
                         .foregroundColor(memColor)
                         .frame(width: 104, alignment: .trailing)
                     Text("|")
@@ -507,11 +501,8 @@ struct FPSOverlay: View {
         }
     }
 
-    /// The jetsam warning: iOS ends Madeira at its memory limit (memLimitMB) and sends a memory warning before that
-    /// (in the logs at about 670 to 820 MB left). True from 384 MB of headroom (memColor's
-    /// orange and red tiers) and for 10 s after an iOS memory warning. The collapsed dot
-    /// turns orange too, so the warning shows when the readout is hidden.
-    private var memoryLowNow: Bool { Self.lowMemPillEnabled && (memoryWarning || (memMB > 0 && memHeadroomMB <= 384)) }
+    /// Also keep the warning visible for ten seconds after iOS signals pressure.
+    private var memoryLowNow: Bool { Self.lowMemPillEnabled && (memoryWarning || memory?.low == true) }
 
     /// Off with `env.MADEIRA_LOW_MEM_PILL = 0`.
     private static var lowMemPillEnabled: Bool { SteamSignIn.flag("MADEIRA_LOW_MEM_PILL", default: true) }
@@ -519,7 +510,7 @@ struct FPSOverlay: View {
     @ViewBuilder
     private var memoryPill: some View {
         if memoryLowNow {
-            let critical = memMB > 0 && memHeadroomMB <= 128
+            let critical = memory?.critical == true
             Text(critical ? "MEM!" : "LOW MEM")
                 .foregroundColor(.white)
                 .padding(.horizontal, 5)
@@ -578,14 +569,12 @@ struct FPSOverlay: View {
         }
 
         // 250ms display refresh — computes adaptive-window FPS
-        memMB = readFootprintMB()
-        memHeadroomMB = readHeadroomMB(footprintMB: memMB)
+        memory = readMemory()
         displayTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             fps = computeAdaptiveFPS()
             // ml606: piggybacks on the existing tick, so it costs one extra
             // task_info per 250ms and no additional SwiftUI invalidation.
-            memMB = readFootprintMB()
-            memHeadroomMB = readHeadroomMB(footprintMB: memMB)
+            memory = readMemory()
             thermalState = ProcessInfo.processInfo.thermalState
             if memoryWarning && CFAbsoluteTimeGetCurrent() > memoryWarningUntil { memoryWarning = false }
         }

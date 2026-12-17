@@ -1,0 +1,7 @@
+# Pinned so every CI runner image computes the same build inputs
+# (tools/build/ci-input-key.sh reads `rustc -vV` here): GitHub's macOS images
+# ship different Rust versions while a new image rolls out.
+[toolchain]
+channel = "1.97.0"
+targets = ["aarch64-apple-ios"]
+profile = "minimal"

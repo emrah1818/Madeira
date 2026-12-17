@@ -14,11 +14,20 @@ done
 test ! -L "$view/$archive"
 cp "$wine/$archive" "$view/$archive"
 members=$("$ar" t "$view/$archive")
-test "$(grep -cx 'arm64ec\.o' <<< "$members")" = 1 || {
-    echo 'Unexpected Wine ARM64EC CRT archive layout' >&2
-    exit 1
-}
-"$ar" d "$view/$archive" arm64ec.o
+# The ARM64EC archive also carries the hybrid aarch64 objects, so arm64ec.o
+# (which holds only __icall_helper_arm64ec, empty for aarch64) can appear twice.
+count=$(grep -cx 'arm64ec\.o' <<< "$members" || true)
+case "$count" in
+    1|2) ;;
+    *) echo "Unexpected Wine ARM64EC CRT archive layout ($count x arm64ec.o):" >&2
+       printf '%s\n' "$members" >&2
+       exit 1 ;;
+esac
+# Some ar versions delete one match per call, others all: repeat until none is left.
+for _ in 1 2; do
+    "$ar" t "$view/$archive" | grep -qx 'arm64ec\.o' || break
+    "$ar" d "$view/$archive" arm64ec.o
+done
 remaining=$("$ar" t "$view/$archive")
 test -n "$remaining"
 test "$remaining" = "$(grep -vx 'arm64ec\.o' <<< "$members")"

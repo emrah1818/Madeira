@@ -14,20 +14,21 @@ done
 test ! -L "$view/$archive"
 cp "$wine/$archive" "$view/$archive"
 members=$("$ar" t "$view/$archive")
-# The ARM64EC archive also carries the hybrid aarch64 objects, so arm64ec.o
-# (which holds only __icall_helper_arm64ec, empty for aarch64) can appear twice.
-count=$(grep -cx 'arm64ec\.o' <<< "$members" || true)
-case "$count" in
-    1|2) ;;
-    *) echo "Unexpected Wine ARM64EC CRT archive layout ($count x arm64ec.o):" >&2
-       printf '%s\n' "$members" >&2
-       exit 1 ;;
-esac
-# Some ar versions delete one match per call, others all: repeat until none is left.
-for _ in 1 2; do
-    "$ar" t "$view/$archive" | grep -qx 'arm64ec\.o' || break
-    "$ar" d "$view/$archive" arm64ec.o
+# winebuild --staticlib stores members with their build path
+# (libs/winecrt0/arm64ec-windows/arm64ec.o), other archivers only the file name.
+is_helper='(^|/)arm64ec\.o$'
+count=$(grep -cE "$is_helper" <<< "$members" || true)
+if [ "$count" != 1 ]; then
+    echo "Unexpected Wine ARM64EC CRT archive layout ($count x arm64ec.o):" >&2
+    printf '%s\n' "$members" >&2
+    exit 1
+fi
+helper=$(grep -E "$is_helper" <<< "$members")
+# Plain "d" matches by file name, "dP" by full path: use whichever removes it.
+for flags in d dP; do
+    "$ar" "$flags" "$view/$archive" "$helper" 2>/dev/null || true
+    "$ar" t "$view/$archive" | grep -qE "$is_helper" || break
 done
 remaining=$("$ar" t "$view/$archive")
 test -n "$remaining"
-test "$remaining" = "$(grep -vx 'arm64ec\.o' <<< "$members")"
+test "$remaining" = "$(grep -vE "$is_helper" <<< "$members")"

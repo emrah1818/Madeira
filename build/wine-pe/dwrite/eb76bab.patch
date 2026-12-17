@@ -1,0 +1,14 @@
+Upstream https://github.com/wine-mirror/wine/commit/eb76babec355d8d760244e5e25caa32e6b66c316
+
+diff --git a/dlls/dwrite/layout.c b/dlls/dwrite/layout.c
+--- a/dlls/dwrite/layout.c
++++ b/dlls/dwrite/layout.c
+@@ -1335,6 +1335,8 @@ static HRESULT layout_compute_runs(struct dwrite_textlayout *layout)
+         {
+             free(layout->clustermetrics);
+             free(layout->clusters);
++            layout->clustermetrics = NULL;
++            layout->clusters = NULL;
+             return E_OUTOFMEMORY;
+         }
+     }

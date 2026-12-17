@@ -105,7 +105,7 @@ done
 "$MINGW/arm64ec-w64-mingw32-clang" -shared -O2 -Wall ${EXTRA[@]+"${EXTRA[@]}"} \
     -o "$OUT/madeira_d3d12.dll" "$SRC/madeira_d3d12.c" "$OUT/mad_bcn.o" "$OUT/dxmt_bcn.o" "$SRC/d3d12.def" \
     -I"$SRC" -I"$REPO_ROOT/madeira-d3d12/src" -I"$REPO_ROOT/dxmt/src/winemetal" \
-    -L"$REPO_ROOT/dxmt/build-arm64ec/src/winemetal" -lwinemetal \
+    -L"${WINEMETAL_LIB_DIR:-$REPO_ROOT/dxmt/build-arm64ec/src/winemetal}" -lwinemetal \
     -luuid -lole32
 echo "  built $(ls -l "$OUT/madeira_d3d12.dll" | awk '{print $5}') bytes"
 # The same binary also ships as d3d12.dll (ml849): the engine reaches it through

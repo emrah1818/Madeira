@@ -65,7 +65,9 @@ bash "$R/build/faultrep/build.sh"
 "$TC/x86_64-w64-mingw32-clang" -shared -O2 -nostdlib -fno-stack-protector \
     -Wl,--entry,DllMainCRTStartup,--no-insert-timestamp \
     -o "$R/app/Madeira/arm64ec-windows/tftrace-x64.dll" "$R/build/tftrace/tftrace-x64.c" -lkernel32
-MADEIRA_REQUIRE_KERNELS=1 bash "$R/build/madeira-d3d12/build-pe.sh"
+# The ARM64EC DXMT build above lives in build-arm64ec-strict (dxmt-crt.sh).
+WINEMETAL_LIB_DIR="$R/dxmt/build-arm64ec-strict/src/winemetal" \
+    MADEIRA_REQUIRE_KERNELS=1 bash "$R/build/madeira-d3d12/build-pe.sh"
 for dll in madeira_d3d12 d3d12 d3d12core; do
     cp "$R/build/madeira-d3d12/out-pe/$dll.dll" "$R/app/Madeira/arm64ec-windows/$dll.dll"
 done

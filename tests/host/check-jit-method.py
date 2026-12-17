@@ -58,11 +58,16 @@ require(("jit_check_debugged()" in ready or "SigningStatus.current.debugged" in 
         and "isDebuggerAttached()" in ready,
         "readiness requires CS_DEBUGGED and a live debugger")
 
-# Automatic selection is deterministic: installed StikDebug first, otherwise
-# the built-in helper. A failure never silently falls through to another method.
+# Prefer a configured built-in helper and respect explicit choices. Without pairing,
+# retain StikDebug detection. A failure never silently switches methods.
 resolved = function(setup, "var resolvedMethod: JITMethod")
-require("StikJITHelper.isAvailable ? .stikDebug : .builtIn" in resolved,
-        "Automatic prefers installed StikDebug, then Built-in StikJIT")
+require(resolved.index("guard method == .automatic") < resolved.index("pairingImported && MadeiraBuiltInJIT.isAvailable")
+        < resolved.index("StikJITHelper.isAvailable ? .stikDebug : .builtIn"),
+        "Automatic prefers a paired built-in helper, then checks StikDebug availability")
+auto = function(content, "private func autoEnableJIT(")
+require("jitCoordinator.enableBuiltIn" in auto and "jitCoordinator.enable {" not in auto
+        and auto.count("canAutoEnableJIT") == 2 and "JITAutoEnable.running = true" in auto,
+        "silent JIT rechecks eligibility after probing and never starts the shortcut")
 coordinator_enable = function(setup, "func enable(completion:")
 coordinator_route = function(setup, "private func enableResolved(")
 require("ensureLoopback" in coordinator_enable and "self?.enableResolved" in coordinator_enable

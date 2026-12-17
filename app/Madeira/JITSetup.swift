@@ -213,11 +213,13 @@ final class JITCoordinator: ObservableObject {
 
     var resolvedMethod: JITMethod {
         guard method == .automatic else { return method }
+        if pairingImported && MadeiraBuiltInJIT.isAvailable { return .builtIn }
         return StikJITHelper.isAvailable ? .stikDebug : .builtIn
     }
 
     var automaticDescription: String {
-        StikJITHelper.isAvailable
+        if resolvedMethod == .builtIn && pairingImported { return JITMethod.builtIn.title }
+        return StikJITHelper.isAvailable
             ? L("StikDebug is installed, so Madeira will open it directly.")
             : L("StikDebug was not detected, so Madeira will use its built-in helper.")
     }
@@ -227,7 +229,18 @@ final class JITCoordinator: ObservableObject {
         pairingSource = JITPairingFileStore.source
     }
 
+    // Cover the network probe and shortcut round trip as well as the attach.
+    private var pendingEnables: [(Result<Void, Error>) -> Void] = []
+    var enabling: Bool { !pendingEnables.isEmpty }
+
+    private func finishEnabling(_ result: Result<Void, Error>) {
+        let requests = pendingEnables
+        pendingEnables.removeAll()
+        for request in requests { request(result) }
+    }
+
     func enable(completion: @escaping (Result<Void, Error>) -> Void) {
+        if enabling { pendingEnables.append(completion); return }
         guard SigningStatus.current.debuggable else {
             completion(.failure(NSError(
                 domain: "MadeiraJIT", code: 11,
@@ -241,13 +254,14 @@ final class JITCoordinator: ObservableObject {
         error = nil
         status = nil
         connectionProblem = nil
+        pendingEnables.append(completion)
         ensureLoopback(then: { [weak self] restoreOnFailure in
             self?.enableResolved { result in
                 // Nothing will hold the network open now: put back what the shortcut changed.
                 if restoreOnFailure, case .failure = result {
                     JITNetworkShortcut.shared.restoreIfNeeded {}
                 }
-                completion(result)
+                self?.finishEnabling(result)
             }
         }, stopped: { [weak self] message in
             // The shortcut itself failed: say so (no connect action, which would only run
@@ -256,7 +270,7 @@ final class JITCoordinator: ObservableObject {
             self?.status = nil
             self?.error = message
             JITNetworkShortcut.shared.restoreIfNeeded {}
-            completion(.failure(NSError(domain: "MadeiraJIT", code: 14,
+            self?.finishEnabling(.failure(NSError(domain: "MadeiraJIT", code: 14,
                                         userInfo: [NSLocalizedDescriptionKey: message])))
         })
     }
@@ -427,6 +441,11 @@ final class JITCoordinator: ObservableObject {
     }
 
     func enableBuiltIn(completion: @escaping (Result<Void, Error>) -> Void = { _ in }) {
+        guard !busy else {
+            completion(.failure(NSError(domain: "MadeiraJIT", code: 15,
+                userInfo: [NSLocalizedDescriptionKey: status ?? L("Waiting for Madeira's JIT helper to attach…")])))
+            return
+        }
         guard MadeiraBuiltInJIT.isAvailable else {
             let failure = NSError(
                 domain: "MadeiraJIT", code: 12,
@@ -477,7 +496,7 @@ final class JITCoordinator: ObservableObject {
             completion: { [weak self] result in
                 // The helper has ended and let go of the tunnel's port.
                 if enableRequest.wgPeer != nil {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { WireGuardLoopback.ensure() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { WireGuardLoopback.resumeAfterHelper() }
                 }
                 switch result {
                 case .success(let response):
@@ -796,9 +815,9 @@ struct JITSetupView: View {
 
                     Section {
                         Button("Check setup") { coordinator.prepareBuiltIn() }
-                            .disabled(coordinator.busy || !coordinator.pairingImported)
+                            .disabled(coordinator.busy || coordinator.enabling || !coordinator.pairingImported)
                         Button("Enable JIT") { coordinator.enableBuiltIn() }
-                            .disabled(coordinator.busy || !coordinator.pairingImported)
+                            .disabled(coordinator.busy || coordinator.enabling || !coordinator.pairingImported)
                         Button("Reset Developer Disk Image", role: .destructive) {
                             coordinator.resetDDI()
                         }.disabled(coordinator.busy)

@@ -1701,7 +1701,12 @@ struct ContentView: View {
                 // madeira-bcd: the Dock's Reset sets the VC++ markers back to a new prefix's
                 // values, read from the bundled prefix template (DockReset.swift).
                 DockReset.baselineProvider = { DockReset.templateRegistry { madeira_extract_prefix_tgz($0, $1) } }
-                autoEnableJIT(reason: "launch")
+                DispatchQueue.main.async { autoEnableJIT(reason: "launch") }
+            }
+            .onReceive(OnboardingModel.shared.$presented.dropFirst()) { presented in
+                if !presented {
+                    DispatchQueue.main.async { autoEnableJIT(reason: "setup") }
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: SteamSignIn.didChange)) { _ in
                 if !SteamSignIn.isSignedIn { MadeiraDock.cleanup() }
@@ -2750,6 +2755,7 @@ struct ContentView: View {
     }
 
     private func enableJIT() {
+        guard !JITAutoEnable.running, jitStatus != .testing else { return }
         library.jitFailure = nil
         // Explains why JIT cannot be enabled on a copy signed without get-task-allow; 0 opens StikDebug regardless.
         // A debugger can attach only to a process whose signature carries
@@ -2799,32 +2805,40 @@ struct ContentView: View {
     /// already reachable over the loopback (WireGuard or LocalDevVPN on). Anything else
     /// is skipped with a log line and no alert, the Madeira JIT shortcut is never run
     /// from here, and a failure leaves Enable JIT and Play as they were.
+    private var canAutoEnableJIT: Bool {
+        jitCoordinator.autoEnableOnLaunch && !jitCoordinator.busy && !jitCoordinator.enabling
+            && !jitCoordinator.showSetup && !OnboardingModel.shared.presented
+            && !JITNetworkShortcut.shared.inProgress && UIApplication.shared.applicationState == .active
+            && !StikJITHelper.ready && SigningStatus.current.debuggable && wine_process_is_running() == 0
+            && jitCoordinator.resolvedMethod == .builtIn && JITPairingFileStore.isImported
+            && MadeiraBuiltInJIT.isAvailable
+    }
+
     private func autoEnableJIT(reason: String) {
-        guard jitCoordinator.autoEnableOnLaunch, !StikJITHelper.ready, jitStatus != .testing,
-              wine_process_is_running() == 0, SigningStatus.current.debuggable,
-              jitCoordinator.resolvedMethod == .builtIn, JITPairingFileStore.isImported,
-              !JITAutoEnable.running else { return }
+        guard jitStatus != .testing, !JITAutoEnable.running, canAutoEnableJIT else { return }
         JITAutoEnable.running = true
-        jitStatus = .testing   // a Play meanwhile waits for this request instead of starting its own
-        _ = WireGuardLoopback.ensure()
-        // A tunnel that was just (re)started needs a moment for its handshake.
-        LoopbackProbe.waitUntilReachable(within: 3) { probe in
-            guard probe.reachable else {
-                JITAutoEnable.running = false
-                jitStatus = .unknown
-                logStore.log("[jit-auto] \(reason): skipped, this device is not reachable (\(probe.detail)); turn on WireGuard or tap Enable JIT")
-                // A Play that came meanwhile gets the usual Enable JIT, with its messages.
-                if launchAfterJIT != nil { enableJIT() }
-                return
-            }
-            guard !StikJITHelper.ready, wine_process_is_running() == 0 else {
+        jitStatus = .testing
+        let ownLoopback = WireGuardLoopback.ensure()
+        // WireGuard may need a fresh handshake when returning from another app.
+        let timeout: TimeInterval = ownLoopback && LoopbackProbe.vpnInterfaceUp ? 12 : 3
+        LoopbackProbe.waitUntilReachable(within: timeout) { probe in
+            // A user may have changed method, left the app or opened setup since the probe.
+            guard canAutoEnableJIT else {
                 JITAutoEnable.running = false
                 jitStatus = StikJITHelper.ready ? .available : .unknown
                 launchAfterJITEnded(started: StikJITHelper.ready)
                 return
             }
-            logStore.log("[jit-auto] \(reason): enabling JIT (Settings › JIT › Enable JIT when Madeira opens)")
-            jitCoordinator.enable { result in
+            guard probe.reachable else {
+                JITAutoEnable.running = false
+                jitStatus = .unknown
+                logStore.log("[jit-auto] \(reason): loopback unavailable")
+                if launchAfterJIT != nil { enableJIT() }
+                return
+            }
+            // Never route a silent request through the interactive shortcut fallback.
+            logStore.log("[jit-auto] \(reason): enabling built-in JIT")
+            jitCoordinator.enableBuiltIn { result in
                 JITAutoEnable.running = false
                 switch result {
                 case .success:

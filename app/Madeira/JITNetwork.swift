@@ -175,11 +175,28 @@ enum WireGuardLoopback {
     /// Madeira itself answers the tunnel now.
     static var running: Bool { madeira_wg_loopback_running() == 1 }
 
+    // A foreground event can arrive while the extension still owns the UDP
+    // endpoint. Keep ownership and the socket transition under the same lock.
+    private final class Ownership: @unchecked Sendable {
+        let lock = NSLock()
+        var handedOff = false
+    }
+    private static let ownership = Ownership()
+
+    static func resumeAfterHelper() {
+        ownership.lock.lock()
+        ownership.handedOff = false
+        ownership.lock.unlock()
+        ensure()
+    }
+
     /// Starts it unless it runs (or restarts it when its socket went bad, as can
     /// happen after a long time in the background). Cheap; any thread.
     @discardableResult
     static func ensure() -> Bool {
-        guard enabled else { return false }
+        ownership.lock.lock()
+        defer { ownership.lock.unlock() }
+        guard enabled, !ownership.handedOff else { return false }
         if running { return true }
         madeira_wg_loopback_stop()
         let result = madeira_wg_loopback_start(bind)
@@ -195,7 +212,10 @@ enum WireGuardLoopback {
     /// app's socket, which the helper's responder shakes hands with at once; nil when
     /// Madeira was not answering the tunnel (another app does, or it is off).
     static func handOff() -> String? {
-        guard enabled, running else { return nil }
+        ownership.lock.lock()
+        defer { ownership.lock.unlock() }
+        guard enabled, running, !ownership.handedOff else { return nil }
+        ownership.handedOff = true
         var buffer = [CChar](repeating: 0, count: 64)
         let length = madeira_wg_loopback_peer(&buffer, buffer.count)
         madeira_wg_loopback_stop()
@@ -293,6 +313,7 @@ enum JITShortcutFile {
     /// True while "start cellular" ran and its "done" has not: Cellular Data is off on purpose,
     /// so the network being down is not the player's situation (DockOffline).
     var cellularOffOnPurpose: Bool { pending?.hasPrefix("done cellular") == true }
+    var inProgress: Bool { waiting != nil }
     private var waiting: ((Outcome) -> Void)?
     private var timeout: Timer?
 

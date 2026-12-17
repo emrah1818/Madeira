@@ -20,6 +20,7 @@ if [[ -n "${MADEIRA_PLANNED_SDK:-}" && "$key" != "$MADEIRA_PLANNED_SDK" ]]; then
   exit 1
 fi
 if [[ -n "${MADEIRA_PLANNED_IPA:-}" && "$ipa" != "$MADEIRA_PLANNED_IPA" ]]; then
+  printf "%s\n" "$rustc" "Rust fingerprint: $rust" "Graphics fingerprint: $graphics" >&2
   echo "ERROR: this runner's app build inputs differ from the planned IPA key" >&2
   exit 1
 fi

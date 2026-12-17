@@ -181,6 +181,10 @@ class RuntimeTests(unittest.TestCase):
         targets.ROOT = self.root
         self.write('tools/build/runtime-components.json',
                    (ROOT / 'tools/build/runtime-components.json').read_bytes())
+        for path in runtime.CONTRACT['windows']['prebuilt']:
+            if path.endswith('.dll'):
+                self.write(f'wine/dlls/{Path(path).stem}/Makefile.in',
+                           f'MODULE = {Path(path).name}\nENABLE_ARCHS = i386\n'.encode())
         for name in ['ntdll', 'kernelbase', 'explorerframe', 'wow64', 'wow64win',
                      'advpack', 'bluetoothapis', 'dbgcore', 'evr', 'msttsengine', 'sapi']:
             self.write(f'wine/dlls/{name}/Makefile.in', f'MODULE = {name}.dll\n'.encode())
@@ -191,6 +195,17 @@ class RuntimeTests(unittest.TestCase):
                        'explorerframe.dll', 'explorerframe'), targets.targets('arm64ec'))
         selected = targets.targets('arm64ec', {'kernelbase.dll'})
         self.assertEqual([name for _, name, _ in selected], ['kernelbase.dll'])
+        legacy = self.root / 'app/Madeira/arm64ec-windows/d3d8.dll'
+        before = runtime.input_key('windows', self.sdk)
+        legacy.write_bytes(legacy.read_bytes() + b'changed')
+        self.assertNotEqual(before, runtime.input_key('windows', self.sdk))
+        data = legacy.read_bytes()
+        legacy.unlink()
+        with self.assertRaisesRegex(ValueError, 'legacy input'):
+            targets.targets('arm64ec')
+        legacy.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, 'approved prebuilt'):
+            targets.targets('arm64ec', {'d3d8.dll'})
         (self.root / 'wine/dlls/explorerframe/Makefile.in').unlink()
         with self.assertRaises(ValueError):
             targets.targets('arm64ec')

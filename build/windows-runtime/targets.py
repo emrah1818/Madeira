@@ -15,11 +15,13 @@ DXMT = {'d3d9.dll', 'd3d9shim.dll', 'd3d9-emulated.dll', 'd3d10core.dll',
 CUSTOM = {'faultrep.dll', 'madeira_d3d12.dll', 'xtajit64.dll', 'xtajit.dll',
           'sdl3.dll', 'sdl3-notices.txt',
           'dockhost.exe', 'dock-notices.txt', 'wineios.drv', 'tftrace-x64.dll'}
-# Farm names this Wine does not build for the arch asked (ENABLE_ARCHS), per arch.
-SKIPPED = {}
 
 
-def targets(arch, names=None):
+def targets(arch, names=None, *, optional_skips=None):
+    spec = json.loads((ROOT / 'tools/build/runtime-components.json').read_text())['windows']
+    legacy = {Path(p).name for p in spec['prebuilt']
+              if p.startswith(f'{arch}-windows/') and p.endswith('.dll')}
+    full = names is None
     modules = {}
     for category in ('dlls', 'programs'):
         for makefile in (ROOT / 'wine' / category).glob('*/Makefile.in'):
@@ -32,9 +34,8 @@ def targets(arch, names=None):
     result = []
     farm = ROOT / f'app/Madeira/{arch}-windows'
     if names is None:
-        required = json.loads((ROOT / 'tools/build/runtime-components.json').read_text())['windows']['required']
-        names = {p.name for p in farm.iterdir() if p.is_file()} | {
-            Path(p).name for p in required if p.startswith(f'{arch}-windows/')}
+        names = {p.name for p in farm.iterdir() if p.is_file()} | legacy | {
+            Path(p).name for p in spec['required'] if p.startswith(f'{arch}-windows/')}
     for dest in sorted(farm / name for name in names):
         name = dest.name.lower()
         dxmt = DXMT if arch == 'arm64ec' else {'d3d11.dll', 'dxgi.dll', 'winemetal.dll'}
@@ -47,13 +48,16 @@ def targets(arch, names=None):
                 continue  # versioned test programs and type libraries
             raise ValueError(f'No source owner for {dest.relative_to(ROOT)}')
         directory, category, module, archs = modules[source]
-        # Wine 11.22 builds some old modules (crtdll, d3d8, dplay, msvcr70, ...) for
-        # i386 only, so there is no rule for them here: the farm keeps its
-        # committed prebuilt file. A $(VARIABLE) list is left to make.
+        # Only the explicitly hashed i386-only exceptions may stay in the base farm.
+        if full and name in legacy:
+            if archs != ['i386'] or not dest.is_file():
+                raise ValueError(f'Review missing or obsolete legacy input: {name}')
+            continue
         if archs and not any(a.startswith('$(') for a in archs) and arch not in archs:
-            print(f'targets: {dest.name} is not built for {arch} by this Wine '
-                  f'(ENABLE_ARCHS = {" ".join(archs)}); keeping the committed file', file=sys.stderr)
-            SKIPPED.setdefault(arch, set()).add(dest.name)
+            if optional_skips is None:
+                raise ValueError(f'No {arch} target or approved prebuilt for {name}')
+            print(f'Optional {name} not produced for {arch}', file=sys.stderr)
+            optional_skips.add(dest.name)
             continue
         result.append((f'{category}/{directory}/{arch}-windows/{module}', dest.name, directory))
     if not result:
@@ -86,8 +90,9 @@ def extra_targets():
     extra = names('extra-modules.txt')
     if extra & names('arm64ec-base-184.txt'):
         raise ValueError('extra modules overlap the base inventory')
-    selected = targets('arm64ec', extra)
-    if {name for _, name, _ in selected} | SKIPPED.get('arm64ec', set()) != extra:
+    skipped = set()
+    selected = targets('arm64ec', extra, optional_skips=skipped)
+    if {name for _, name, _ in selected} | skipped != extra:
         raise ValueError('incomplete Wine extra module source inventory')
     return selected
 

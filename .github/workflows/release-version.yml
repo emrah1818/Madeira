@@ -68,8 +68,10 @@ jobs:
           for notes in docs/releases/v*.md; do
             TAG=$(basename "$notes" .md)
             if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then continue; fi
+            # v0.2.209-upgrade is shown as "0.2.209 Upgrade".
+            NAME=$(echo "${TAG#v}" | sed 's/-upgrade$/ Upgrade/')
             gh release create "$TAG" Madeira.ipa Digimon-Story-Time-Stranger-iPad.zip \
               --target "${{ github.sha }}" \
-              --title "Madeira ${TAG#v} – Digimon Story Time Stranger (iPad Air 11\" M3)" \
+              --title "Madeira $NAME – Digimon Story Time Stranger (iPad Air 11\" M3)" \
               --notes-file "$notes" -R "${{ github.repository }}"
           done

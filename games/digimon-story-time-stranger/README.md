@@ -1,6 +1,6 @@
 # Digimon Story Time Stranger auf dem iPad (Madeira)
 
-Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001/0.2.002 aus diesem Repository. Läuft im Spiel mit flüssigen 30 FPS, im Menü mit 60 FPS.
+Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001, 0.2.002 und 0.2.209 Upgrade aus diesem Repository. Läuft im Spiel mit flüssigen 30 FPS, im Menü mit 60 FPS.
 
 ## Was hier drin ist
 
@@ -35,6 +35,8 @@ In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
      env.MADEIRA_EC_HOOK_TRACE = 0
      ```
 3. **Im Spiel**, unter Grafikeinstellungen: Auflösung **1280 x 800** (rendert in 1152 × 800), Anzeigemodus randlos.
+   - **Empfohlen (getestet mit Madeira 0.2.209 Upgrade):** Qualitätsvoreinstellung *Hoch*, dann **MSAA 0x**, **FXAA an**, **TAA aus**. MSAA 8x kostet am meisten Speicher (bis 7,4 GB statt 6,3 GB).
+   - **Mehr FPS oder iPad wird heiß:** zusätzlich *Volumetrischer Nebel* und *Screen Space Reflection* aus. Mit *Sehr niedrig* waren es im Test etwa 42 FPS statt etwa 35 auf *Hoch*.
 4. Am besten mit Ladekabel spielen.
 
 ### Wichtig: `dxmt = d3d11.mipClampBC=1`

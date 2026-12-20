@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* In-memory MBE (EXPA/CHNK) table patcher for Digimon Story Time Stranger.
+ * Plain C without the C library, so the same code runs in dinput8.dll and in
+ * the host test (tests/mbepatch-test.c).
+ *
+ * MBE layout (see RyoTune/MVLibraryNET, MBE/Mbe.cs and Sheet.cs):
+ *   "EXPA" u32 sheet_count
+ *   per sheet (start aligned to 4): u32 name_len, name[name_len],
+ *     u32 entry_count, u32 entry_type[entry_count], u32 row_size, u32 row_count,
+ *     align 8, row_count rows of ceil8(row_size) bytes
+ *   align 8, "CHNK" u32 item_count, items: u32 file_offset_of_cell, then
+ *     u32 len + len bytes (string) or u32 n + n*u32 (int array)
+ * A string cell holds 0 in the row; its text is the CHNK item at its offset.
+ * An empty string has no CHNK item.
+ *
+ * What it does:
+ *   shop.mbe / shop_lineup:   rows of lineup group 1000 (Zudomon, shop 150) lose
+ *                             their story flag (column 8), and 11 rows are added
+ *                             that sell the recipes below;
+ *   develop.mbe / develop_item: 11 recipes 9901-9911 that make the Digi-Eggs
+ *                             901-911 for 10000 bits each, without materials.
+ * Rows whose ID is already there are not added again. If a table does not look
+ * as expected, the file is left as it is. */
+
+typedef unsigned char mb_u8;
+typedef unsigned int mb_u32;
+typedef unsigned long long mb_size;
+
+enum { MB_INTARR = 0, MB_UNK1 = 1, MB_INT = 2, MB_SHORT = 3, MB_BYTE = 4, MB_FLOAT = 5,
+       MB_STR3 = 6, MB_STR = 7, MB_STR2 = 8, MB_BOOL = 9, MB_EMPTY = 10 };
+
+#define MB_MAXSHEETS 16
+#define MB_MAXCOLS 128
+#define MB_MAXADD 64
+
+struct mb_sheet {
+    const char *name; mb_u32 name_len;
+    const mb_u32 *types; mb_u32 ncols;
+    mb_size rowcount_pos;          /* offset of the u32 row count */
+    mb_size rows_pos;              /* offset of the first row */
+    mb_u32 row_size, stride, nrows;
+    mb_u32 col_ofs[MB_MAXCOLS];    /* byte offset of each column inside a row */
+};
+
+struct mb_file {
+    const mb_u8 *d; mb_size len;
+    mb_u32 nsheets;
+    struct mb_sheet s[MB_MAXSHEETS];
+    mb_size chnk_pos;              /* offset of "CHNK" */
+    mb_u32 nitems;
+};
+
+static mb_u32 mb_rd(const mb_u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (mb_u32)p[3] << 24; }
+static void mb_wr(mb_u8 *p, mb_u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static mb_size mb_al(mb_size v, mb_size a) { return (v + a - 1) / a * a; }
+static void mb_cpy(mb_u8 *d, const mb_u8 *s, mb_size n) { while (n--) *d++ = *s++; }
+static void mb_zero(mb_u8 *d, mb_size n) { while (n--) *d++ = 0; }
+static int mb_streq(const char *a, mb_u32 alen, const char *b)
+{
+    mb_u32 i;
+    for (i = 0; i < alen && a[i]; i++) if (a[i] != b[i]) return 0;
+    return b[i] == 0;
+}
+
+static int mb_type_size(mb_u32 t, mb_u32 *align)
+{
+    switch (t)
+    {
+    case MB_INTARR: *align = 8; return 16;
+    case MB_INT: case MB_FLOAT: case MB_BOOL: *align = 4; return 4;
+    case MB_SHORT: *align = 2; return 2;
+    case MB_BYTE: *align = 1; return 1;
+    case MB_STR3: case MB_STR: case MB_STR2: *align = 8; return 8;
+    case MB_EMPTY: case MB_UNK1: *align = 0; return 0;
+    }
+    return -1;
+}
+
+/* column offsets, the same walk as Sheet(BinaryReader) */
+static int mb_layout(struct mb_sheet *sh)
+{
+    mb_u32 ofs = 0, bits = 0, i;
+    for (i = 0; i < sh->ncols; i++)
+    {
+        mb_u32 t = sh->types[i], al; int sz = mb_type_size(t, &al);
+        if (sz < 0) return 0;
+        if (t != MB_BOOL || bits >= 32)
+        {
+            if (bits > 0) ofs += 4;
+            if (al) ofs = (mb_u32)mb_al(ofs, al);
+            bits = 0;
+        }
+        sh->col_ofs[i] = ofs;
+        if (t == MB_BOOL) bits++; else ofs += sz;
+    }
+    return 1;
+}
+
+static int mb_parse(struct mb_file *f, const mb_u8 *d, mb_size len)
+{
+    mb_size p = 8; mb_u32 i;
+    f->d = d; f->len = len;
+    if (len < 8 || mb_rd(d) != 0x41505845) return 0;   /* EXPA */
+    f->nsheets = mb_rd(d + 4);
+    if (f->nsheets > MB_MAXSHEETS) return 0;
+    for (i = 0; i < f->nsheets; i++)
+    {
+        struct mb_sheet *sh = &f->s[i];
+        p = mb_al(p, 4);
+        if (p + 4 > len) return 0;
+        sh->name_len = mb_rd(d + p); p += 4;
+        if (p + sh->name_len + 4 > len) return 0;
+        sh->name = (const char *)d + p; p += sh->name_len;
+        sh->ncols = mb_rd(d + p); p += 4;
+        if (sh->ncols > MB_MAXCOLS || p + 4ull * sh->ncols + 8 > len) return 0;
+        sh->types = (const mb_u32 *)(d + p); p += 4ull * sh->ncols;
+        sh->row_size = mb_rd(d + p); p += 4;
+        sh->rowcount_pos = p;
+        sh->nrows = mb_rd(d + p); p += 4;
+        p = mb_al(p, 8);
+        sh->rows_pos = p;
+        sh->stride = (mb_u32)mb_al(sh->row_size, 8);
+        p += (mb_size)sh->stride * sh->nrows;
+        if (p > len || !mb_layout(sh)) return 0;
+    }
+    p = mb_al(p, 8);
+    if (p + 8 > len || mb_rd(d + p) != 0x4B4E4843) return 0;  /* CHNK */
+    f->chnk_pos = p;
+    f->nitems = mb_rd(d + p + 4);
+    return 1;
+}
+
+static struct mb_sheet *mb_find(struct mb_file *f, const char *name)
+{
+    mb_u32 i;
+    for (i = 0; i < f->nsheets; i++) if (mb_streq(f->s[i].name, f->s[i].name_len, name)) return &f->s[i];
+    return 0;
+}
+
+/* type of the cell at a file offset: 1 string, 2 int array, 0 unknown */
+static int mb_cell_kind(const struct mb_file *f, mb_size ofs)
+{
+    mb_u32 i, c;
+    for (i = 0; i < f->nsheets; i++)
+    {
+        const struct mb_sheet *sh = &f->s[i];
+        mb_size r;
+        if (ofs < sh->rows_pos || ofs >= sh->rows_pos + (mb_size)sh->stride * sh->nrows) continue;
+        r = (ofs - sh->rows_pos) % sh->stride;
+        for (c = 0; c < sh->ncols; c++)
+        {
+            if (sh->col_ofs[c] != r) continue;
+            if (sh->types[c] == MB_STR || sh->types[c] == MB_STR2 || sh->types[c] == MB_STR3) return 1;
+            if (sh->types[c] == MB_INTARR) return 2;
+        }
+    }
+    return 0;
+}
+
+static int mb_int(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
+{
+    return (int)mb_rd(f->d + sh->rows_pos + (mb_size)row * sh->stride + sh->col_ofs[col]);
+}
+
+/* one patch job: rows to add to one sheet, and string cells to clear */
+struct mb_job {
+    struct mb_sheet *sheet;
+    mb_u32 nadd;
+    int add[MB_MAXADD][32];        /* int columns only */
+    mb_u32 addcols;                /* how many leading columns add[][] fills */
+    int (*clear)(const struct mb_file *, const struct mb_sheet *, mb_u32 row, mb_u32 col);
+    mb_u32 cleared;
+};
+
+/* Builds the patched file into out (size returned via outlen). out may be 0 to
+ * get the size only. Returns 1 on success. */
+static int mb_rebuild(const struct mb_file *f, struct mb_job *job, mb_u8 *out, mb_size *outlen)
+{
+    const struct mb_sheet *sh = job->sheet;
+    mb_size ins = sh->rows_pos + (mb_size)sh->stride * sh->nrows;   /* new rows go here */
+    mb_size delta = (mb_size)sh->stride * job->nadd;
+    mb_size p, o, q; mb_u32 i, nkept = 0;
+    /* everything up to the insertion point */
+    if (out)
+    {
+        mb_cpy(out, f->d, ins);
+        mb_wr(out + sh->rowcount_pos, sh->nrows + job->nadd);
+        for (i = 0; i < job->nadd; i++)
+        {
+            mb_u8 *row = out + ins + (mb_size)i * sh->stride; mb_u32 c;
+            mb_zero(row, sh->stride);
+            for (c = 0; c < job->addcols; c++)
+            {
+                mb_u32 t = sh->types[c];
+                if (t == MB_INT) mb_wr(row + sh->col_ofs[c], (mb_u32)job->add[i][c]);
+            }
+        }
+        mb_cpy(out + ins + delta, f->d + ins, f->chnk_pos + 8 - ins);
+    }
+    /* CHNK items: shift offsets behind the insertion point, drop cleared cells */
+    p = f->chnk_pos + 8; o = f->chnk_pos + delta + 8;
+    job->cleared = 0;
+    for (i = 0; i < f->nitems; i++)
+    {
+        mb_u32 cell, n; int kind; mb_size sz;
+        if (p + 8 > f->len) return 0;
+        cell = mb_rd(f->d + p);
+        kind = mb_cell_kind(f, cell);
+        n = mb_rd(f->d + p + 4);
+        if (kind == 1) sz = 8 + (mb_size)n;
+        else if (kind == 2) sz = 8 + 4ull * n;
+        else return 0;                       /* unknown cell: leave the file alone */
+        if (p + sz > f->len) return 0;
+        if (kind == 1 && job->clear && cell >= sh->rows_pos && cell < ins)
+        {
+            mb_u32 row = (mb_u32)((cell - sh->rows_pos) / sh->stride), c;
+            mb_size r = (cell - sh->rows_pos) % sh->stride;
+            for (c = 0; c < sh->ncols && sh->col_ofs[c] != r; c++) ;
+            if (c < sh->ncols && job->clear(f, sh, row, c)) { job->cleared++; p += sz; continue; }
+        }
+        if (out)
+        {
+            mb_cpy(out + o, f->d + p, sz);
+            mb_wr(out + o, cell >= ins ? (mb_u32)(cell + delta) : cell);
+        }
+        o += sz; p += sz; nkept++;
+    }
+    q = f->len - p;                          /* trailing bytes, if any */
+    if (out)
+    {
+        mb_wr(out + f->chnk_pos + delta + 4, nkept);
+        mb_cpy(out + o, f->d + p, q);
+    }
+    *outlen = o + q;
+    return 1;
+}
+
+/* ---- the Zudomon Digi-Egg shop ---- */
+#define ZD_GROUP 1000          /* shop_lineup group of shop 150 (Zudomon) */
+#define ZD_EGGS 11             /* items 901-911 */
+#define ZD_RECIPE0 9901
+#define ZD_LINEUP0 100099901
+
+static int zd_clear(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
+{
+    return col == 8 && mb_int(f, sh, row, 1) == ZD_GROUP;
+}
+
+static int zd_has_id(const struct mb_file *f, const struct mb_sheet *sh, int id)
+{
+    mb_u32 r;
+    for (r = 0; r < sh->nrows; r++) if (mb_int(f, sh, r, 0) == id) return 1;
+    return 0;
+}
+
+static const mb_u32 zd_lineup_types[10] = { MB_INT, MB_INT, MB_EMPTY, MB_INT, MB_EMPTY, MB_INT, MB_INT, MB_INT, MB_STR2, MB_EMPTY };
+
+/* which: 1 = shop.mbe, 2 = develop.mbe. Returns 1 if job is ready. */
+static int zd_prepare(struct mb_file *f, int which, struct mb_job *job)
+{
+    mb_u32 i, c;
+    job->nadd = 0; job->clear = 0; job->cleared = 0;
+    if (which == 1)
+    {
+        struct mb_sheet *sh = mb_find(f, "shop_lineup");
+        if (!sh || sh->ncols != 10) return 0;
+        for (c = 0; c < 10; c++) if (sh->types[c] != zd_lineup_types[c]) return 0;
+        job->sheet = sh; job->addcols = 8; job->clear = zd_clear;
+        for (i = 0; i < ZD_EGGS; i++)
+        {
+            int *a = job->add[job->nadd];
+            if (zd_has_id(f, sh, ZD_LINEUP0 + i)) continue;
+            a[0] = ZD_LINEUP0 + i; a[1] = ZD_GROUP; a[2] = 0; a[3] = ZD_RECIPE0 + i;
+            a[4] = 0; a[5] = -1; a[6] = -1; a[7] = -1;
+            job->nadd++;
+        }
+        return 1;
+    }
+    if (which == 2)
+    {
+        struct mb_sheet *sh = mb_find(f, "develop_item");
+        /* id, item, -, sort, ?, price, then 7 x (material, -, count) */
+        if (!sh || sh->ncols != 27) return 0;
+        for (c = 0; c < 27; c++)
+            if (sh->types[c] != ((c == 2 || (c >= 7 && (c - 7) % 3 == 0)) ? MB_EMPTY : MB_INT)) return 0;
+        job->sheet = sh; job->addcols = 27;
+        for (i = 0; i < ZD_EGGS; i++)
+        {
+            int *a = job->add[job->nadd];
+            if (zd_has_id(f, sh, ZD_RECIPE0 + i)) continue;
+            for (c = 0; c < 27; c++) a[c] = 0;
+            a[0] = ZD_RECIPE0 + i; a[1] = 901 + i; a[3] = 1 + i; a[5] = 10000;
+            job->nadd++;
+        }
+        return 1;
+    }
+    return 0;
+}

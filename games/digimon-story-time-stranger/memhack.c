@@ -4,7 +4,9 @@
  * points the game's imports of GlobalMemoryStatusEx / GlobalMemoryStatus /
  * GetPhysicallyInstalledSystemMemory (and GetProcAddress lookups of them) at
  * versions that report at least 16 GB RAM, 8 GB of it free. Only the numbers
- * the game reads change. Log: memhack-log.txt next to this DLL. */
+ * the game reads change. It also applies the DSTS-ResPatcher aspect fix in
+ * memory and, in shopmod.c, the Zudomon Digi-Egg shop.
+ * Log: memhack-log.txt next to this DLL. */
 #include <windows.h>
 #include "respatch_data.h"
 
@@ -191,6 +193,8 @@ static void respatch(HMODULE exe)
          done, (int)(sizeof(codepatches) / sizeof(codepatches[0])));
 }
 
+#include "shopmod.c"
+
 typedef HRESULT (WINAPI *DI8C)(HINSTANCE, DWORD, REFIID, LPVOID *, LPUNKNOWN);
 typedef HRESULT (WINAPI *P0)(void);
 typedef HRESULT (WINAPI *PGCO)(REFCLSID, REFIID, LPVOID *);
@@ -225,6 +229,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD why, LPVOID res)
         real = LoadLibraryW(sys);
         hlog("[memhack] loaded; real dinput8 %s\r\n", real ? "found" : "NOT found");
         respatch(GetModuleHandleW(NULL));
+        shopmod_install(GetModuleHandleW(NULL));
         real_GMSEx = (void *)GetProcAddress(k32, "GlobalMemoryStatusEx");
         real_GMS = (void *)GetProcAddress(k32, "GlobalMemoryStatus");
         real_GPISM = (void *)GetProcAddress(k32, "GetPhysicallyInstalledSystemMemory");

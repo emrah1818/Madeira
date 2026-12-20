@@ -32,17 +32,24 @@ static struct mb_job sm_job;
 
 static char sm_lower(char c) { return (c >= 'A' && c <= 'Z') ? c + 32 : (c == '/' ? '\\' : c); }
 
-/* 1 = shop.mbe, 2 = develop.mbe, 0 = not ours */
+static int sm_debug;            /* shopmod-debug.txt: log the paths the game asks for */
+
+/* 1 = shop.mbe, 2 = develop.mbe, 0 = not ours. Matches "...\\data\\shop.mbe" with any
+ * archive in front (app_0, patch, ...) or none, / or \\, any case. */
 static int sm_which(const char *path)
 {
-    static const char *const names[] = { "app_0\\data\\shop.mbe", "patch\\data\\shop.mbe",
-                                         "app_0\\data\\develop.mbe", "patch\\data\\develop.mbe" };
-    int i, j;
+    static const char *const names[] = { "data\\shop.mbe", "data\\develop.mbe" };
+    int i, j, n;
     if (!path) return 0;
-    for (i = 0; i < 4; i++)
+    for (n = 0; path[n]; n++) ;
+    for (i = 0; i < 2; i++)
     {
-        for (j = 0; path[j] && names[i][j] && sm_lower(path[j]) == names[i][j]; j++) ;
-        if (!path[j] && !names[i][j]) return i < 2 ? 1 : 2;
+        int m = 0; const char *t;
+        while (names[i][m]) m++;
+        if (n < m) continue;
+        t = path + n - m;
+        for (j = 0; j < m && sm_lower(t[j]) == names[i][j]; j++) ;
+        if (j == m && (n == m || t[-1] == '\\' || t[-1] == '/')) return i + 1;
     }
     return 0;
 }
@@ -100,6 +107,7 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
 {
     INT_PTR r = sm_size_orig(p1, path, size, p4, p5);
     int which = sm_which(path);
+    if (sm_debug && path) hlog("[shopmod] GetFileSize \"%s\" -> %d, %d bytes\r\n", path, (int)r, size ? (int)*size : -1);
     if (!which || !r || !size || *size <= 0) return r;
     EnterCriticalSection(&sm_lock);
     if (sm_busy_tid != GetCurrentThreadId())           /* not while we read the original */
@@ -116,6 +124,7 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
 
 static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned size)
 {
+    if (sm_debug && path) hlog("[shopmod] ReadFile \"%s\" %u bytes\r\n", path, size);
     if (sm_which(path) && buf)
     {
         struct sm_entry *e; int done = 0;
@@ -191,6 +200,10 @@ static void shopmod_install(HMODULE exe)
 
     lstrcpyW(off, logpath);
     for (i = 0; off[i]; i++) if (off[i] == L'\\') p = &off[i];
+    if (p) lstrcpyW(p + 1, L"shopmod-off.txt");
+    hlog("[shopmod] start\r\n");
+    if (p) lstrcpyW(p + 1, L"shopmod-debug.txt");
+    if (GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES) { sm_debug = 1; logged = -400; hlog("[shopmod] debug on\r\n"); }
     if (p) lstrcpyW(p + 1, L"shopmod-off.txt");
     if (GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES)
     {

@@ -4,11 +4,13 @@
  * The game reads files from its .mvgl archives through two functions, found
  * by the same byte patterns that RyoTune's MVGL.FileLoader (DSTS.ModLoader)
  * uses: PackFileResource_GetFileSize and PackFileResource_ReadFile. Both get
- * a path such as "patch\data\shop.mbe". For data\shop.mbe and data\develop.mbe
- * of the archives app_0 and patch, the GetFileSize hook reads the original
- * table, lets mbepatch.h change it, keeps the result and reports its size; the
- * ReadFile hook then hands out the changed table. Everything else goes to the
- * game's own code untouched, and nothing on disk changes.
+ * a path such as "patch/data/shop.mbe". For data/shop.mbe and data/develop.mbe
+ * the GetFileSize hook reports SM_MARGIN bytes more than the real size, so the
+ * game's buffer has room for the added rows. The ReadFile hook lets the game
+ * read the real table into that buffer, then mbepatch.h rebuilds it in place
+ * and the rest is zeroed. (Reading the table already inside GetFileSize fails:
+ * the game only serves it in its own read.) Everything else goes to the game's
+ * own code untouched, and nothing on disk changes.
  *
  * Turn it off: put an empty file shopmod-off.txt next to dinput8.dll. */
 #include "mbepatch.h"
@@ -22,10 +24,10 @@ typedef INT_PTR (SM_ABI *sm_getsize_fn)(void *p1, const char *path, long long *s
 static sm_readfile_fn sm_read_orig;
 static sm_getsize_fn sm_size_orig;
 static CRITICAL_SECTION sm_lock;
-static DWORD sm_busy_tid;
 
-struct sm_entry { char path[96]; long long orig_size; mb_u8 *data; mb_size len; };
-static struct sm_entry sm_cache[8];
+#define SM_MARGIN 4096    /* room reported on top of the table for the added rows */
+struct sm_entry { char path[96]; long long orig_size; };
+static struct sm_entry sm_cache[16];
 static int sm_ncache;
 static struct mb_file sm_file;
 static struct mb_job sm_job;
@@ -83,86 +85,81 @@ static struct sm_entry *sm_lookup(const char *path)
     return NULL;
 }
 
-static void sm_build(const char *path, int which, long long size)
-{
-    struct sm_entry *e = sm_lookup(path);
-    HANDLE heap = GetProcessHeap();
-    mb_u8 *orig, *out; mb_size outlen = 0, len2 = 0; int i;
-    if (e && e->orig_size == size) return;            /* already built */
-    if (!e && sm_ncache >= 8) return;
-    if (size <= 16 || size > 64ll * 1024 * 1024) return;
-    orig = HeapAlloc(heap, 0, (SIZE_T)size);
-    if (!orig) return;
-    if (!sm_read_orig(path, orig, (unsigned)size))
-    {
-        SM_LOG("[shopmod] %s: reading the original failed - left alone\r\n", path);
-        HeapFree(heap, 0, orig); return;
-    }
-    if (!mb_parse(&sm_file, orig, (mb_size)size) || !zd_prepare(&sm_file, which, &sm_job) ||
-        !mb_rebuild(&sm_file, &sm_job, NULL, &outlen))
-    {
-        SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
-        HeapFree(heap, 0, orig); return;
-    }
-    out = HeapAlloc(heap, 0, (SIZE_T)outlen);
-    if (!out || !mb_rebuild(&sm_file, &sm_job, out, &len2) || len2 != outlen)
-    {
-        SM_LOG("[shopmod] %s: rebuild failed - left alone\r\n", path);
-        if (out) HeapFree(heap, 0, out);
-        HeapFree(heap, 0, orig); return;
-    }
-    HeapFree(heap, 0, orig);
-    if (!e) e = &sm_cache[sm_ncache++];
-    else if (e->data) HeapFree(heap, 0, e->data);
-    for (i = 0; path[i] && i < (int)sizeof(e->path) - 1; i++) e->path[i] = sm_lower(path[i]);
-    e->path[i] = 0;
-    e->orig_size = size; e->data = out; e->len = outlen;
-    SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed\r\n",
-         path, (unsigned)size, (unsigned)outlen, sm_job.nadd, sm_job.cleared);
-}
-
+/* GetFileSize: remember the real size, report SM_MARGIN more */
 static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, void *p4, int p5)
 {
     INT_PTR r = sm_size_orig(p1, path, size, p4, p5);
     int which = sm_which(path);
     if (sm_dbg_path(path) && InterlockedIncrement(&sm_dbgn) < 1500)
         SM_LOG("[shopmod] GetFileSize \"%s\" -> %d, %d bytes\r\n", path, (int)r, size ? (int)*size : -1);
-    if (!which || !r || !size || *size <= 0) return r;
+    if (!which || !r || !size || *size <= 16 || *size > 64ll * 1024 * 1024) return r;
     EnterCriticalSection(&sm_lock);
-    if (sm_busy_tid != GetCurrentThreadId())           /* not while we read the original */
     {
-        struct sm_entry *e;
-        sm_busy_tid = GetCurrentThreadId();
-        sm_build(path, which, *size);
-        sm_busy_tid = 0;
-        if ((e = sm_lookup(path)) && e->orig_size == *size)
+        struct sm_entry *e = sm_lookup(path); int i;
+        if (!e && sm_ncache < 16)
         {
-            *size = (long long)e->len;
-            if (sm_debug) SM_LOG("[shopmod] %s: size reported as %u\r\n", path, (unsigned)e->len);
+            e = &sm_cache[sm_ncache++];
+            for (i = 0; path[i] && i < (int)sizeof(e->path) - 1; i++) e->path[i] = sm_lower(path[i]);
+            e->path[i] = 0;
+        }
+        if (e)
+        {
+            e->orig_size = *size;
+            *size += SM_MARGIN;
+            SM_LOG("[shopmod] %s: size %u reported as %u\r\n", path, (unsigned)e->orig_size, (unsigned)*size);
         }
     }
     LeaveCriticalSection(&sm_lock);
     return r;
 }
 
+/* ReadFile: let the game read the real table into its buffer, then rebuild it in place */
 static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned size)
 {
+    int which = sm_which(path);
+    struct sm_entry *e = NULL; long long orig = 0;
+    unsigned char r;
+    mb_u8 *b = buf, *copy;
+    mb_size outlen = 0, len2 = 0;
+    HANDLE heap = GetProcessHeap();
     if (sm_dbg_path(path) && InterlockedIncrement(&sm_dbgn) < 1500)
         SM_LOG("[shopmod] ReadFile \"%s\" %u bytes\r\n", path, size);
-    if (sm_which(path) && buf)
+    if (which && buf)
     {
-        struct sm_entry *e; int done = 0;
         EnterCriticalSection(&sm_lock);
-        if (sm_busy_tid != GetCurrentThreadId() && (e = sm_lookup(path)) && size >= e->len)
-        {
-            mb_cpy(buf, e->data, e->len);
-            done = 1;
-            if (sm_debug) SM_LOG("[shopmod] %s: patched table handed out\r\n", path);
-        }
+        if ((e = sm_lookup(path))) orig = e->orig_size;
         LeaveCriticalSection(&sm_lock);
-        if (done) return 1;
     }
-    return sm_read_orig(path, buf, size);
+    if (!e || size != (unsigned)(orig + SM_MARGIN)) return sm_read_orig(path, buf, size);
+
+    r = sm_read_orig(path, buf, (unsigned)orig);
+    mb_zero(b + orig, SM_MARGIN);
+    SM_LOG("[shopmod] %s: game read %u bytes -> %d, starts %02x %02x %02x %02x\r\n",
+           path, (unsigned)orig, (int)r, b[0], b[1], b[2], b[3]);
+    if (mb_rd(b) != 0x41505845) return r;          /* no EXPA: nothing read, leave it */
+
+    EnterCriticalSection(&sm_lock);                /* sm_file / sm_job are shared */
+    copy = HeapAlloc(heap, 0, (SIZE_T)orig);
+    if (!copy) { LeaveCriticalSection(&sm_lock); return r; }
+    mb_cpy(copy, b, orig);
+    if (!mb_parse(&sm_file, copy, (mb_size)orig) || !zd_prepare(&sm_file, which, &sm_job) ||
+        !mb_rebuild(&sm_file, &sm_job, NULL, &outlen) || outlen > (mb_size)size)
+        SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
+    else if (!mb_rebuild(&sm_file, &sm_job, b, &len2) || len2 != outlen)
+    {
+        mb_cpy(b, copy, orig);                     /* put the original back */
+        mb_zero(b + orig, SM_MARGIN);
+        SM_LOG("[shopmod] %s: rebuild failed - left alone\r\n", path);
+    }
+    else
+    {
+        mb_zero(b + outlen, size - outlen);
+        SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed\r\n",
+               path, (unsigned)orig, (unsigned)outlen, sm_job.nadd, sm_job.cleared);
+    }
+    HeapFree(heap, 0, copy);
+    LeaveCriticalSection(&sm_lock);
+    return r;
 }
 
 #ifndef SHOPMOD_HOSTTEST

@@ -2,6 +2,7 @@
 /* Host test of the shop hooks in shopmod.c on Linux x86-64: two functions with
  * the game's first bytes (Windows calling convention) serve files from a
  * folder; shopmod.c hooks them through its trampolines as in the game.
+ * The output file holds the whole buffer the game got (table + zero padding).
  * usage: shopmod-hooktest <archive folder> <path in archive> <out file> */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -25,7 +26,6 @@ static void InitializeCriticalSection(CRITICAL_SECTION *c)
 { pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE); pthread_mutex_init(c, &a); }
 static void EnterCriticalSection(CRITICAL_SECTION *c) { pthread_mutex_lock(c); }
 static void LeaveCriticalSection(CRITICAL_SECTION *c) { pthread_mutex_unlock(c); }
-static DWORD GetCurrentThreadId(void) { return (DWORD)gettid(); }
 static HANDLE GetProcessHeap(void) { return NULL; }
 static void *HeapAlloc(HANDLE h, DWORD f, SIZE_T n) { return malloc(n); }
 static int HeapFree(HANDLE h, DWORD f, void *p) { free(p); return 1; }
@@ -77,7 +77,9 @@ SM_ABI unsigned char fake_read_impl(const char *path, void *buf, unsigned size)
 {
     char f[512]; FILE *fp; size_t n; fname(f, path);
     if (!(fp = fopen(f, "rb"))) return 0;
-    n = fread(buf, 1, size, fp); fclose(fp); return n > 0;
+    n = fread(buf, 1, size, fp); fclose(fp);
+    if (n != size) { printf("FAIL: game read asked for %u bytes, file has %zu\n", size, n); exit(1); }
+    return 1;
 }
 
 int main(int argc, char **argv)
@@ -95,6 +97,12 @@ int main(int argc, char **argv)
         if (!game_readfile(argv[2], buf, (unsigned)size)) { puts("read failed"); return 1; }
         printf("%s: %lld bytes\n", argv[2], size);
     }
-    fp = fopen(argv[3], "wb"); fwrite(buf, 1, size, fp); fclose(fp);
+    {   /* the table, then only zeros up to the reported size */
+        const unsigned char *b = buf; long long end = size;
+        while (end > 0 && !b[end - 1]) end--;
+        end = (end + 7) & ~7ll;   /* the table ends 8-aligned or on its own last byte */
+        fp = fopen(argv[3], "wb"); fwrite(buf, 1, size, fp); fclose(fp);
+        printf("reported %lld bytes, data up to %lld\n", size, end);
+    }
     return 0;
 }

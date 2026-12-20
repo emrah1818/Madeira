@@ -1,6 +1,6 @@
 # Digimon Story Time Stranger auf dem iPad (Madeira)
 
-Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001, 0.2.002 und 0.2.209 Upgrade aus diesem Repository. Läuft im Spiel mit flüssigen 30 FPS, im Menü mit 60 FPS.
+Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version des Spiels (App 1984270), mit Madeira 0.2.001, 0.2.002 und 0.2.209 Upgrade aus diesem Repository. Läuft mit den Einstellungen unten mit glatten 30 FPS (Median 30 über 2,5 Stunden, kein Absturz).
 
 ## Was hier drin ist
 
@@ -34,10 +34,34 @@ In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
      metalfx-upscale = 2.0
      env.MADEIRA_EC_HOOK_TRACE = 0
      ```
-3. **Im Spiel**, unter Grafikeinstellungen: Auflösung **1280 x 800** (rendert in 1152 × 800), Anzeigemodus randlos.
-   - **Empfohlen (getestet mit Madeira 0.2.209 Upgrade):** Qualitätsvoreinstellung *Hoch*, dann **MSAA 0x**, **FXAA an**, **TAA aus**. MSAA 8x kostet am meisten Speicher (bis 7,4 GB statt 6,3 GB).
-   - **Mehr FPS oder iPad wird heiß:** zusätzlich *Volumetrischer Nebel* und *Screen Space Reflection* aus. Mit *Sehr niedrig* waren es im Test etwa 42 FPS statt etwa 35 auf *Hoch*.
-4. Am besten mit Ladekabel spielen.
+3. **Im Spiel**, unter Grafikeinstellungen (getestet mit Madeira 0.2.209 Upgrade, glatte 30 FPS):
+
+   | Einstellung | Wert |
+   |---|---|
+   | Anzeigemodus | Randlos |
+   | Auflösung | **1280 x 800** (rendert in 1152 × 800) |
+   | Bildrate | **30** |
+   | Qualitätsvoreinstellung | Benutzerdefiniert (ergibt sich aus den Werten unten) |
+   | VSync | Ein |
+   | FXAA | **Ein** |
+   | MSAA | **0x** (8x kostet bis zu 1 GB mehr Speicher) |
+   | TAA | Aus |
+   | Tiefenschärfe | Ein |
+   | Bloom | Ein |
+   | Volumetrischer Nebel | **Aus** |
+   | Screen Space Reflection | **Aus** |
+   | Umgebungsverdeckung | Ein |
+   | Texturqualität | **Hoch** (bei Speicherproblemen *Mittel*) |
+   | Texturfilterung | Anisotrop (16x) |
+   | Charakterdichte | Hoch |
+
+   Ergebnis: Median 30 FPS über eine 2,5-Stunden-Sitzung ohne Absturz,
+   Speicherspitze 7,3–7,8 GB. Messwerte und Screenshots:
+   [README, Screenshots und Leistung](../../README.md#screenshots-und-leistung-gemessen-mit-02209-upgrade).
+   - **Speicher knapp** (iOS schließt die App beim Laden eines Gebiets): Texturqualität *Mittel*.
+   - **iPad heiß, FPS unter 30:** Umgebungsverdeckung aus, danach Tiefenschärfe aus.
+   - **Nicht** `env.FEX_VECTORTSOENABLED = 0` setzen: Damit bleibt das Spiel beim Start mit weißem Bild hängen.
+4. Möglichst ohne Ladekabel und ohne Hülle spielen und Pausen machen: Nach 20–40 Minuten wird das iPad heiß und taktet die GPU herunter.
 
 ### Wichtig: `dxmt = d3d11.mipClampBC=1`
 

@@ -56,14 +56,17 @@ are, unmodified, inside a single iOS app.
   the real memory limit in the FPS overlay, and the Digimon kit.
 - **Digimon Story Time Stranger, tested on the iPad Air 11" (M3):**
   - **Start:** about 9 s from *Play* to the game, Steam sign-in in 1–2 s.
-  - **Stability:** 20–30 minutes per session without a crash (battles,
-    changing areas, menus, settings).
-  - **FPS:** menus 60; in the field and in battles about **35 FPS** on *High*
-    and about **42 FPS** on *Very low* (Madeira 0.2.002: about 30).
-  - **Memory:** peak 6.3 GB on *Very low*, up to 7.4 GB on *High* with MSAA 8x.
-  - **Recommended graphics:** *High* with **MSAA 0x, FXAA on, TAA off**. For
-    more FPS or when the iPad gets hot, also turn off volumetric fog and
-    screen space reflections. Keep `dxmt = d3d11.mipClampBC=1` in the config.
+  - **Stability:** a **2.5-hour session without a crash** (field, battles,
+    changing areas, menus), plus several 30–35 minute sessions.
+  - **FPS:** a steady **30 FPS** with the recommended settings below (median
+    30 over 2.5 hours). Uncapped: about 35 FPS on *High*, about 42 on
+    *Very low*, about 47 on *Low* (menus 60).
+  - **Memory:** peak 7.3–7.8 GB with textures on *High*; *Medium* textures
+    leave more room (see [Screenshots and performance](#screenshots-and-performance-measured-on-02209-upgrade)).
+  - **Recommended graphics:** in-game **frame rate 30**, *custom* preset with
+    textures *High*, anisotropic 16x, FXAA, bloom, depth of field and ambient
+    occlusion on; MSAA 0x, TAA, volumetric fog and screen space reflections
+    off. Keep `dxmt = d3d11.mipClampBC=1` in the config.
 
 ### What this version can do
 
@@ -91,21 +94,53 @@ are, unmodified, inside a single iOS app.
 
   Setup: [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
 
-### Screenshots and performance (measured on 0.2.002)
+### Screenshots and performance (measured on 0.2.209 Upgrade)
 
-Measured on the iPad Air 11" (M3) with Madeira's performance overlay. Render
-resolution 1152 × 800 (in-game "1280 x 800"), Madeira display *native, Fit*.
+Measured on the iPad Air 11" (M3, 8 GB) with Madeira's performance overlay and
+logs, December 2026. Render resolution 1152 × 800 (in-game "1280 x 800" with
+the kit's aspect fix), in-game frame rate 30, recommended settings below.
 
 | | |
 |---|---|
-| ![Field: underwater ruins](docs/assets/screenshots/dsts-field.jpg) **Field** (heavy area): **15 FPS**, 65.5 ms, CPU 19 %, GPU 98 %, **5838 MB** | ![Battle](docs/assets/screenshots/dsts-battle.jpg) **Battle:** **29 FPS**, 34.6 ms, CPU 30 %, GPU 83 %, **6517 MB** |
-| ![Digimon status menu](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon menu:** **60 FPS**, 16.7 ms, CPU 18 %, GPU 89 %, **5824 MB** | ![System menu](docs/assets/screenshots/dsts-system-menu.jpg) **System menu:** **60 FPS**, 16.7 ms, CPU 16 %, GPU 73 %, **5817 MB** |
+| ![Battle](docs/assets/screenshots/dsts-battle.jpg) **Battle:** **30 FPS**, GPU 58 % (19.4 ms per frame of the 33 ms budget), CPU 13 %, **6834 MB**, *Cool* | ![Field](docs/assets/screenshots/dsts-field.jpg) **Field:** **28–30 FPS**, *Cool* |
+| ![Digimon status menu](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon menu:** **30 FPS**, GPU 46 % (15.3 ms), CPU 9 %, **5686 MB** | ![Agent skills](docs/assets/screenshots/dsts-agent-skills.jpg) **Agent skills:** **30 FPS**, GPU 45 % (15.2 ms), CPU 8 %, **6575 MB** |
+| ![Graphics settings 1](docs/assets/screenshots/dsts-graphics-1.jpg) **Settings (1/2):** borderless, 1280 x 800, frame rate 30, VSync on, FXAA on, MSAA 0x, TAA off, depth of field on, bloom on, fog and SSR off, ambient occlusion on | ![Graphics settings 2](docs/assets/screenshots/dsts-graphics-2.jpg) **Settings (2/2):** textures *High*, filtering *Anisotropic 16x*, character density *High* |
 
-- **Menus:** 60 FPS. **Battles and most of the field:** about 30 FPS. Heavy
-  areas drop to about 15 FPS; there the GPU is the limit (98 %), not the CPU.
-- **Memory:** Madeira uses about **5.8 to 6.5 GB** of the iPad's 8 GB.
-- **Heat:** the iPad runs *Hot* during play. Playing while charging works; if
-  memory runs short, turn off MSAA and TAA first (`mipClampBC=1` in the game's config keeps it under the limit).
+**Long session (2.5 hours, 9130 s, textures *High*):**
+
+| | |
+|---|---|
+| FPS | median **30**, the slowest 5 % of seconds at 23 or below, under 20 FPS 1 % of the time |
+| Crashes | **none**, the game was quit normally |
+| Hitches | 274 frames of 100 ms or more, the longest 9.3 s (loading a new area) |
+| Memory | peak **7773 MB** (about 400 MB before iOS ends the app), 108 iOS memory warnings |
+| Heat | *Serious* after 38 minutes, then for the rest of the session |
+
+FPS and GPU load in the field and in battles (scenes with 1500+ draws), by quarter of the session:
+
+| Part of the session | FPS | GPU load | Time under 28 FPS |
+|---|---|---|---|
+| 1st quarter | 30.0 | 45 % | 1 % |
+| 2nd quarter | 27.6 | 89 % | 52 % |
+| 3rd quarter | 30.0 | 72 % | 20 % |
+| 4th quarter | 26.6 | 100 % | 61 % |
+
+Once the iPad is hot the GPU slows down; in heavy areas it then reaches 100 % and the frame rate dips to 26–28.
+
+**Comparison, other settings (same iPad):**
+
+| Settings | FPS in field/battle | GPU | Memory peak |
+|---|---|---|---|
+| *Low*, frame rate 60 (8 min) | about 40 (menus 60), median 47 | 96 % (23 ms) | 6961 MB |
+| *Very low*, uncapped | about 42 | about 65 % (19 ms), the CPU side is the limit | 6.3 GB |
+| *High*, uncapped | about 35 | 100 % (29 ms) | up to 7.4 GB with MSAA 8x |
+
+**Tips:**
+- **If memory gets tight or the app is closed while loading an area:** textures to *Medium*. This saves the most memory and looks
+  almost the same, because `mipClampBC=1` already halves the largest textures.
+- **If the iPad gets hot and the FPS dip below 30:** ambient occlusion off, then depth of field off.
+- Play without the charger and without a case on the back if possible, and take breaks.
+- Do **not** set `env.FEX_VECTORTSOENABLED = 0` for this game: with it the game hangs at a white screen at start.
 
 ### Quick start (iPad, no computer)
 
@@ -333,14 +368,18 @@ laufen unverändert in einer einzigen iOS-App.
   das echte Speicherlimit in der FPS-Anzeige und das Digimon-Paket.
 - **Digimon Story Time Stranger, getestet auf dem iPad Air 11" (M3):**
   - **Start:** etwa 9 s von *Spielen* bis zum Spiel, Steam-Anmeldung in 1–2 s.
-  - **Stabilität:** 20–30 Minuten pro Sitzung ohne Absturz (Kämpfe,
-    Gebietswechsel, Menüs, Einstellungen).
-  - **FPS:** Menüs 60; im Feld und in Kämpfen etwa **35 FPS** auf *Hoch* und
-    etwa **42 FPS** auf *Sehr niedrig* (Madeira 0.2.002: etwa 30).
-  - **Speicher:** Spitze 6,3 GB auf *Sehr niedrig*, bis 7,4 GB auf *Hoch* mit MSAA 8x.
-  - **Empfohlene Grafik:** *Hoch* mit **MSAA 0x, FXAA an, TAA aus**. Für mehr
-    FPS oder wenn das iPad heiß wird, zusätzlich Volumetrischen Nebel und Screen
-    Space Reflection aus. Die Zeile `dxmt = d3d11.mipClampBC=1` in der Config lassen.
+  - **Stabilität:** eine **2,5-Stunden-Sitzung ohne Absturz** (Feld, Kämpfe,
+    Gebietswechsel, Menüs), dazu mehrere Sitzungen mit 30–35 Minuten.
+  - **FPS:** konstant **30 FPS** mit den empfohlenen Einstellungen unten
+    (Median 30 über 2,5 Stunden). Ohne Begrenzung: etwa 35 FPS auf *Hoch*,
+    etwa 42 auf *Sehr niedrig*, etwa 47 auf *Niedrig* (Menüs 60).
+  - **Speicher:** Spitze 7,3–7,8 GB mit Texturen *Hoch*; mit *Mittel* bleibt
+    mehr Luft (siehe [Screenshots und Leistung](#screenshots-und-leistung-gemessen-mit-02209-upgrade)).
+  - **Empfohlene Grafik:** im Spiel **Bildrate 30**, Voreinstellung
+    *Benutzerdefiniert* mit Texturen *Hoch*, Anisotrop 16x, FXAA, Bloom,
+    Tiefenschärfe und Umgebungsverdeckung an; MSAA 0x, TAA, Volumetrischer
+    Nebel und Screen Space Reflection aus. Die Zeile
+    `dxmt = d3d11.mipClampBC=1` in der Config lassen.
 
 ### Was diese Version kann
 
@@ -369,22 +408,53 @@ laufen unverändert in einer einzigen iOS-App.
 
   Einrichtung: [games/digimon-story-time-stranger](games/digimon-story-time-stranger/README.md).
 
-### Screenshots und Leistung (gemessen mit 0.2.002)
+### Screenshots und Leistung (gemessen mit 0.2.209 Upgrade)
 
-Gemessen auf dem iPad Air 11" (M3) mit Madeiras Leistungsanzeige.
-Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“), Madeira-Anzeige *native, Fit*.
+Gemessen auf dem iPad Air 11" (M3, 8 GB) mit Madeiras Leistungsanzeige und den
+Logs, Dezember 2026. Render-Auflösung 1152 × 800 (im Spiel „1280 x 800“ mit dem
+Seitenverhältnis-Fix des Pakets), Bildrate im Spiel 30, empfohlene Einstellungen unten.
 
 | | |
 |---|---|
-| ![Feld: Unterwasser-Ruinen](docs/assets/screenshots/dsts-field.jpg) **Feld** (aufwendige Gegend): **15 FPS**, 65,5 ms, CPU 19 %, GPU 98 %, **5838 MB** | ![Kampf](docs/assets/screenshots/dsts-battle.jpg) **Kampf:** **29 FPS**, 34,6 ms, CPU 30 %, GPU 83 %, **6517 MB** |
-| ![Digimon-Menü](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon-Menü:** **60 FPS**, 16,7 ms, CPU 18 %, GPU 89 %, **5824 MB** | ![Systemmenü](docs/assets/screenshots/dsts-system-menu.jpg) **Systemmenü:** **60 FPS**, 16,7 ms, CPU 16 %, GPU 73 %, **5817 MB** |
+| ![Kampf](docs/assets/screenshots/dsts-battle.jpg) **Kampf:** **30 FPS**, GPU 58 % (19,4 ms pro Bild von 33 ms möglichen), CPU 13 %, **6834 MB**, *Cool* | ![Feld](docs/assets/screenshots/dsts-field.jpg) **Feld:** **28–30 FPS**, *Cool* |
+| ![Digimon-Menü](docs/assets/screenshots/dsts-digimon-menu.jpg) **Digimon-Menü:** **30 FPS**, GPU 46 % (15,3 ms), CPU 9 %, **5686 MB** | ![Agentenfähigkeiten](docs/assets/screenshots/dsts-agent-skills.jpg) **Agentenfähigkeiten:** **30 FPS**, GPU 45 % (15,2 ms), CPU 8 %, **6575 MB** |
+| ![Grafikeinstellungen 1](docs/assets/screenshots/dsts-graphics-1.jpg) **Einstellungen (1/2):** Randlos, 1280 x 800, Bildrate 30, VSync an, FXAA an, MSAA 0x, TAA aus, Tiefenschärfe an, Bloom an, Nebel und SSR aus, Umgebungsverdeckung an | ![Grafikeinstellungen 2](docs/assets/screenshots/dsts-graphics-2.jpg) **Einstellungen (2/2):** Texturqualität *Hoch*, Texturfilterung *Anisotrop (16x)*, Charakterdichte *Hoch* |
 
-- **Menüs:** 60 FPS. **Kämpfe und der Großteil des Felds:** etwa 30 FPS. In
-  aufwendigen Gegenden geht es auf etwa 15 FPS herunter; dort bremst die GPU
-  (98 %), nicht die CPU.
-- **Speicher:** Madeira belegt etwa **5,8 bis 6,5 GB** der 8 GB des iPads.
-- **Wärme:** Das iPad wird beim Spielen *heiß* („Hot“). Spielen am Ladekabel
-  geht; wird der Speicher knapp, zuerst MSAA und TAA ausschalten (`mipClampBC=1` in der Config hält ihn unter dem Limit).
+**Lange Sitzung (2,5 Stunden, 9130 s, Texturen *Hoch*):**
+
+| | |
+|---|---|
+| FPS | Median **30**, die langsamsten 5 % der Sekunden bei 23 oder darunter, 1 % der Zeit unter 20 FPS |
+| Abstürze | **keine**, das Spiel wurde normal beendet |
+| Ruckler | 274 Bilder mit 100 ms oder mehr, der längste 9,3 s (Laden eines neuen Gebiets) |
+| Speicher | Spitze **7773 MB** (etwa 400 MB bevor iOS die App beendet), 108 Speicherwarnungen von iOS |
+| Wärme | nach 38 Minuten *Serious*, danach bis zum Ende |
+
+FPS und GPU-Last im Feld und in Kämpfen (Szenen mit über 1500 Zeichenbefehlen), nach Vierteln der Sitzung:
+
+| Abschnitt | FPS | GPU-Last | Zeit unter 28 FPS |
+|---|---|---|---|
+| 1. Viertel | 30,0 | 45 % | 1 % |
+| 2. Viertel | 27,6 | 89 % | 52 % |
+| 3. Viertel | 30,0 | 72 % | 20 % |
+| 4. Viertel | 26,6 | 100 % | 61 % |
+
+Sobald das iPad heiß ist, taktet die GPU herunter; in aufwendigen Gegenden ist sie dann bei 100 % und die Bildrate fällt auf 26–28.
+
+**Vergleich mit anderen Einstellungen (gleiches iPad):**
+
+| Einstellungen | FPS im Feld/Kampf | GPU | Speicherspitze |
+|---|---|---|---|
+| *Niedrig*, Bildrate 60 (8 Min.) | etwa 40 (Menüs 60), Median 47 | 96 % (23 ms) | 6961 MB |
+| *Sehr niedrig*, ohne Begrenzung | etwa 42 | etwa 65 % (19 ms), hier bremst die CPU-Seite | 6,3 GB |
+| *Hoch*, ohne Begrenzung | etwa 35 | 100 % (29 ms) | bis 7,4 GB mit MSAA 8x |
+
+**Tipps:**
+- **Wird der Speicher knapp oder schließt iOS die App beim Laden eines Gebiets:** Texturqualität auf *Mittel*. Das spart am meisten
+  Speicher und sieht fast gleich aus, weil `mipClampBC=1` die größten Texturen schon halbiert.
+- **Wird das iPad heiß und fallen die FPS unter 30:** Umgebungsverdeckung aus, danach Tiefenschärfe aus.
+- Möglichst ohne Ladekabel und ohne Hülle auf der Rückseite spielen und Pausen machen.
+- **Nicht** `env.FEX_VECTORTSOENABLED = 0` für dieses Spiel setzen: Damit bleibt das Spiel beim Start mit weißem Bild hängen.
 
 ### Schnellstart (iPad, ohne Computer)
 

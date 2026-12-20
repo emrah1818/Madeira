@@ -239,8 +239,8 @@ static int mb_rebuild(const struct mb_file *f, struct mb_job *job, mb_u8 *out, m
 /* ---- the Zudomon Digi-Egg shop ----
  * Like Nexus mod 92 "Early Digimentals" (SlimeDoll), option AddCraft: rows in
  * the crafting lineups of Zudomon (group 1000, shop 150) and Wendimon (group
- * 1001, shop 151) that point at develop_item recipes, column 5 = 1 as in
- * Vulcanusmon's own lineup. Here the recipes are our own 9901-9916 (no
+ * 1001, shop 151) that point at develop_item recipes, column 5 (purchase limit)
+ * = -1, no limit (Vulcanusmon and mod 92 have 1: buy once). Here the recipes are our own 9901-9916 (no
  * materials, 10000 bits); if develop.mbe could not be patched, the rows point
  * at the game's recipes 103-117 instead (same materials as at Vulcanusmon), so
  * a row never names a recipe that is not there. */
@@ -294,7 +294,7 @@ static int zd_prepare(struct mb_file *f, int which, int own_recipes, struct mb_j
                 int id = zd_groups[g] * 100000 + (own_recipes ? 99000 + (int)i : 90000 + recipe);
                 if (!recipe || zd_has_lineup(f, sh, zd_groups[g], recipe) || zd_has_id(f, sh, id)) continue;
                 a[0] = id; a[1] = zd_groups[g]; a[2] = 0; a[3] = recipe;
-                a[4] = 0; a[5] = 1; a[6] = -1; a[7] = -1;
+                a[4] = 0; a[5] = -1; a[6] = -1; a[7] = -1;   /* col 5: purchase limit, -1 = no limit */
                 job->nadd++;
             }
         return 1;

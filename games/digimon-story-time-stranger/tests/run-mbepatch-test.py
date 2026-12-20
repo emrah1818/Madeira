@@ -37,9 +37,9 @@ for order, mode in (('normal', 'own'), ('lineup-first', 'own'), ('normal', 'vani
           f'[{tag}] all 56 Zudomon flags gone')
     check(sum(1 for b in n if b[8]) == sum(1 for a in o if a[8] and a[1] != '1000'), f'[{tag}] flag count of other shops unchanged')
     if mode == 'own':
-        want = [[str(g * 100000 + 99000 + i), str(g), '', str(9901 + i), '', '1', '-1', '-1'] for g in (1000, 1001) for i in range(16)]
+        want = [[str(g * 100000 + 99000 + i), str(g), '', str(9901 + i), '', '-1', '-1', '-1'] for g in (1000, 1001) for i in range(16)]
     else:
-        want = [[str(g * 100000 + 90000 + r), str(g), '', str(r), '', '1', '-1', '-1'] for g in (1000, 1001) for r in vanilla]
+        want = [[str(g * 100000 + 90000 + r), str(g), '', str(r), '', '-1', '-1', '-1'] for g in (1000, 1001) for r in vanilla]
     check([b[:8] for b in n[-nadd:]] == want, f'[{tag}] new rows at Zudomon and Wendimon point at the right recipes')
     print(subprocess.run([exe, 'shop', dst, dst + '2', mode], capture_output=True, text=True).stdout.strip())
     check(mbe.read(dst + '2') == new, f'[{tag}] second pass changes nothing')

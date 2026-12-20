@@ -5,15 +5,18 @@
  * by the same byte patterns that RyoTune's MVGL.FileLoader (DSTS.ModLoader)
  * uses: PackFileResource_GetFileSize and PackFileResource_ReadFile. Both get
  * a path such as "patch/data/shop.mbe". For data/shop.mbe and data/develop.mbe
- * the GetFileSize hook reports SM_MARGIN bytes more than the real size, so the
- * game's buffer has room for the added rows. The ReadFile hook lets the game
- * read the real table into that buffer, then mbepatch.h rebuilds it in place
- * and the rest is zeroed. (Reading the table already inside GetFileSize fails:
- * the game only serves it in its own read.) Everything else goes to the game's
- * own code untouched, and nothing on disk changes.
+ * the DLL does what MVGL.FileLoader does with its mod tables: it reads the
+ * table itself from the archive on disk (patch.*.mvgl next to the game, see
+ * mvgl.h), rebuilds it with mbepatch.h, reports the new size in GetFileSize
+ * and hands the table over in ReadFile without calling the game's read (that
+ * one only finishes later, in the background - patching its buffer does not
+ * work). If the archive's table does not have the size the game reports, or
+ * anything else does not fit, the game gets its own table untouched.
+ * Everything else goes to the game's own code, and nothing on disk changes.
  *
  * Turn it off: put an empty file shopmod-off.txt next to dinput8.dll. */
 #include "mbepatch.h"
+#include "mvgl.h"
 
 #ifndef SM_ABI
 #define SM_ABI   /* the host test sets __attribute__((ms_abi)) */
@@ -25,13 +28,26 @@ static sm_readfile_fn sm_read_orig;
 static sm_getsize_fn sm_size_orig;
 static CRITICAL_SECTION sm_lock;
 
-#define SM_MARGIN 4096    /* room reported on top of the table for the added rows */
-struct sm_entry { char path[96]; long long orig_size; };
-static struct sm_entry sm_cache[16];
+#define SM_NCACHE 16
+/* one table the game asked for: built once from the archive on disk, then served */
+struct sm_entry {
+    char path[96];                /* lower case, backslashes */
+    int state;                    /* 0 = not tried, 1 = built, 2 = failed */
+    mb_size orig_size;            /* size of the table in the archive */
+    mb_u8 *data; mb_size len;     /* the patched table */
+    int told;                     /* size line logged */
+};
+static struct sm_entry sm_cache[SM_NCACHE];
 static int sm_ncache;
-static int sm_dev_ok;            /* develop.mbe got recipes 9901-9916 */
 static struct mb_file sm_file;
 static struct mb_job sm_job;
+
+static void *sm_alloc(mb_size n) { return HeapAlloc(GetProcessHeap(), 0, (SIZE_T)n); }
+static void sm_free(void *p) { HeapFree(GetProcessHeap(), 0, p); }
+
+/* the unpacked table `name` (e.g. "data\shop.mbe") from archive `arch` (e.g.
+ * "patch") on disk, or 0. want: the size the game reported, or 0 for any. */
+static mb_u8 *sm_load(const char *arch, const char *name, mb_size want, mb_size *len, char *from, int fromlen);
 
 static char sm_lower(char c) { return (c >= 'A' && c <= 'Z') ? c + 32 : (c == '/' ? '\\' : c); }
 
@@ -75,18 +91,94 @@ static int sm_which(const char *path)
     return 0;
 }
 
-static struct sm_entry *sm_lookup(const char *path)
+static struct sm_entry *sm_lookup(const char *path, int add)
 {
     int i, j;
+    struct sm_entry *e;
     for (i = 0; i < sm_ncache; i++)
     {
         for (j = 0; path[j] && sm_lower(path[j]) == sm_cache[i].path[j]; j++) ;
         if (!path[j] && !sm_cache[i].path[j]) return &sm_cache[i];
     }
-    return NULL;
+    if (!add || sm_ncache >= SM_NCACHE) return NULL;
+    for (j = 0; path[j]; j++) ;
+    if (j >= (int)sizeof(sm_cache[0].path)) return NULL;
+    e = &sm_cache[sm_ncache++];
+    for (j = 0; path[j]; j++) e->path[j] = sm_lower(path[j]);
+    e->path[j] = 0;
+    return e;
 }
 
-/* GetFileSize: remember the real size, report SM_MARGIN more */
+/* Builds the patched table for path (once). want = the game's size, 0 = any.
+ * Returns the entry if it is built and fits, else NULL. Call under sm_lock. */
+static struct sm_entry *sm_get(const char *path, int which, mb_size want)
+{
+    struct sm_entry *e = sm_lookup(path, 1);
+    char arch[64], from[160], dev[96];
+    const char *name;
+    mb_u8 *orig, *out;
+    mb_size olen = 0, outlen = 0, len2 = 0;
+    int i, own = 0;
+    if (!e) return NULL;
+    if (e->state == 0)
+    {
+        e->state = 2;
+        /* archive = the part before the first slash: "patch/data/shop.mbe" -> patch */
+        for (i = 0; e->path[i] && e->path[i] != '\\' && i < (int)sizeof(arch) - 1; i++) arch[i] = e->path[i];
+        arch[i] = 0;
+        if (e->path[i] != '\\' || !i) { SM_LOG("[shopmod] %s: no archive name in the path - left alone\r\n", path); return NULL; }
+        name = e->path + i + 1;
+        if (which == 1)
+        {
+            /* our recipes 9901-9916 only if develop.mbe of the same archive gets them */
+            int n = 0, k;
+            for (n = 0; e->path[n]; n++) ;
+            for (k = 0; k < n - 8 && k < (int)sizeof(dev) - 12; k++) dev[k] = e->path[k];
+            mb_cpy((mb_u8 *)dev + k, (const mb_u8 *)"develop.mbe", 12);
+            {
+                struct sm_entry *d = sm_get(dev, 2, 0);
+                own = d && d->state == 1;
+                e = sm_lookup(path, 0);           /* the table may have grown, not moved: same entry */
+            }
+        }
+        from[0] = 0;
+        if (!(orig = sm_load(arch, name, want, &olen, from, sizeof(from))))
+        {
+            SM_LOG("[shopmod] %s: not in the %s archive on disk (or another size)%s%s - left alone\r\n",
+                   path, arch, from[0] ? ", " : "", from);
+            return NULL;
+        }
+        e->orig_size = olen;
+        if (!mb_parse(&sm_file, orig, olen) || !zd_prepare(&sm_file, which, own, &sm_job) ||
+            !mb_rebuild(&sm_file, &sm_job, NULL, &outlen) || !(out = sm_alloc(outlen + 8)))
+        {
+            SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
+            sm_free(orig);
+            return NULL;
+        }
+        if (!mb_rebuild(&sm_file, &sm_job, out, &len2) || len2 != outlen)
+        {
+            SM_LOG("[shopmod] %s: rebuild failed - left alone\r\n", path);
+            sm_free(out); sm_free(orig);
+            return NULL;
+        }
+        sm_free(orig);
+        e->data = out; e->len = outlen; e->state = 1;
+        SM_LOG("[shopmod] %s: read from %s, %u -> %u bytes, %u rows added, %u Zudomon story locks removed%s\r\n",
+               path, from, (unsigned)olen, (unsigned)outlen, sm_job.nadd, sm_job.cleared,
+               which == 1 ? (own ? ", own recipes (no materials)" : ", game recipes (with materials)") : "");
+    }
+    if (e->state != 1) return NULL;
+    if (want && want != e->orig_size)
+    {
+        if (!e->told++) SM_LOG("[shopmod] %s: game has %u bytes, archive %u - left alone\r\n",
+                               path, (unsigned)want, (unsigned)e->orig_size);
+        return NULL;
+    }
+    return e;
+}
+
+/* GetFileSize: report the size of the patched table */
 static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, void *p4, int p5)
 {
     INT_PTR r = sm_size_orig(p1, path, size, p4, p5);
@@ -96,74 +188,129 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
     if (!which || !r || !size || *size <= 16 || *size > 64ll * 1024 * 1024) return r;
     EnterCriticalSection(&sm_lock);
     {
-        struct sm_entry *e = sm_lookup(path); int i;
-        if (!e && sm_ncache < 16)
-        {
-            e = &sm_cache[sm_ncache++];
-            for (i = 0; path[i] && i < (int)sizeof(e->path) - 1; i++) e->path[i] = sm_lower(path[i]);
-            e->path[i] = 0;
-        }
+        struct sm_entry *e = sm_get(path, which, (mb_size)*size);
         if (e)
         {
-            e->orig_size = *size;
-            *size += SM_MARGIN;
-            SM_LOG("[shopmod] %s: size %u reported as %u\r\n", path, (unsigned)e->orig_size, (unsigned)*size);
+            if (e->told < 2) { e->told = 2; SM_LOG("[shopmod] %s: size %u reported as %u\r\n", path, (unsigned)*size, (unsigned)e->len); }
+            *size = (long long)e->len;
         }
     }
     LeaveCriticalSection(&sm_lock);
     return r;
 }
 
-/* ReadFile: let the game read the real table into its buffer, then rebuild it in place */
+/* ReadFile: hand over the patched table ourselves, as MVGL.FileLoader does
+ * with its files (the game's own read finishes later, in the background) */
 static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned size)
 {
-    int which = sm_which(path);
-    struct sm_entry *e = NULL; long long orig = 0;
-    unsigned char r;
-    mb_u8 *b = buf, *copy;
-    mb_size outlen = 0, len2 = 0;
-    HANDLE heap = GetProcessHeap();
+    int which = sm_which(path), done = 0;
     if (sm_dbg_path(path) && InterlockedIncrement(&sm_dbgn) < 1500)
         SM_LOG("[shopmod] ReadFile \"%s\" %u bytes\r\n", path, size);
     if (which && buf)
     {
+        struct sm_entry *e;
         EnterCriticalSection(&sm_lock);
-        if ((e = sm_lookup(path))) orig = e->orig_size;
+        if ((e = sm_lookup(path, 0)) && e->state == 1)
+        {
+            if (size >= e->len)
+            {
+                mb_cpy(buf, e->data, e->len);
+                mb_zero((mb_u8 *)buf + e->len, size - e->len);
+                done = 1;
+                if (e->told < 3) { e->told = 3; SM_LOG("[shopmod] %s: patched table handed to the game\r\n", path); }
+            }
+            else if (e->told < 4) { e->told = 4; SM_LOG("[shopmod] %s: game wants %u bytes, table has %u - left alone\r\n", path, size, (unsigned)e->len); }
+        }
         LeaveCriticalSection(&sm_lock);
     }
-    if (!e || size != (unsigned)(orig + SM_MARGIN)) return sm_read_orig(path, buf, size);
-
-    r = sm_read_orig(path, buf, (unsigned)orig);
-    mb_zero(b + orig, SM_MARGIN);
-    SM_LOG("[shopmod] %s: game read %u bytes -> %d, starts %02x %02x %02x %02x\r\n",
-           path, (unsigned)orig, (int)r, b[0], b[1], b[2], b[3]);
-    if (mb_rd(b) != 0x41505845) return r;          /* no EXPA: nothing read, leave it */
-
-    EnterCriticalSection(&sm_lock);                /* sm_file / sm_job are shared */
-    copy = HeapAlloc(heap, 0, (SIZE_T)orig);
-    if (!copy) { LeaveCriticalSection(&sm_lock); return r; }
-    mb_cpy(copy, b, orig);
-    if (!mb_parse(&sm_file, copy, (mb_size)orig) || !zd_prepare(&sm_file, which, sm_dev_ok, &sm_job) ||
-        !mb_rebuild(&sm_file, &sm_job, NULL, &outlen) || outlen > (mb_size)size)
-        SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
-    else if (!mb_rebuild(&sm_file, &sm_job, b, &len2) || len2 != outlen)
-    {
-        mb_cpy(b, copy, orig);                     /* put the original back */
-        mb_zero(b + orig, SM_MARGIN);
-        SM_LOG("[shopmod] %s: rebuild failed - left alone\r\n", path);
-    }
-    else
-    {
-        mb_zero(b + outlen, size - outlen);
-        if (which == 2) sm_dev_ok = 1;
-        SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed%s\r\n",
-               path, (unsigned)orig, (unsigned)outlen, sm_job.nadd, sm_job.cleared,
-               which == 1 ? (sm_dev_ok ? ", own recipes (no materials)" : ", game recipes (with materials)") : "");
-    }
-    HeapFree(heap, 0, copy);
-    LeaveCriticalSection(&sm_lock);
-    return r;
+    return done ? 1 : sm_read_orig(path, buf, size);
 }
+
+#ifndef SHOPMOD_HOSTTEST
+/* --- archives on disk ---------------------------------------------------- */
+static int sm_rd(void *h, unsigned long long off, void *buf, unsigned n)
+{
+    LARGE_INTEGER li; DWORD got;
+    li.QuadPart = (LONGLONG)off;
+    if (!SetFilePointerEx((HANDLE)h, li, NULL, FILE_BEGIN)) return 0;
+    while (n)
+    {
+        DWORD c = n > (1u << 30) ? (1u << 30) : n;
+        if (!ReadFile((HANDLE)h, buf, c, &got, NULL) || got != c) return 0;
+        buf = (mb_u8 *)buf + c; n -= c;
+    }
+    return 1;
+}
+
+struct sm_search { const char *arch, *name; mb_size want; mb_u8 *got; mb_size len; char *from; int fromlen; int tried; };
+
+/* "patch.dx11.mvgl" for arch "patch": the part before the first dot, any case */
+static int sm_is_arch(const WCHAR *f, const char *arch)
+{
+    int i, n;
+    for (i = 0; arch[i]; i++) if (!f[i] || f[i] > 127 || sm_lower((char)f[i]) != arch[i]) return 0;
+    if (f[i] != L'.') return 0;
+    for (n = 0; f[n]; n++) ;
+    return n >= 5 && sm_lower((char)f[n - 5]) == '.' && sm_lower((char)f[n - 4]) == 'm' && sm_lower((char)f[n - 3]) == 'v' &&
+           sm_lower((char)f[n - 2]) == 'g' && sm_lower((char)f[n - 1]) == 'l';
+}
+
+static void sm_try(struct sm_search *s, const WCHAR *file)
+{
+    HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    mb_u8 *d; mb_size len = 0; int i, k = 0;
+    if (h == INVALID_HANDLE_VALUE) return;
+    d = mv_extract(h, sm_rd, sm_alloc, sm_free, s->name, &len);
+    CloseHandle(h);
+    for (i = 0; file[i]; i++) if (file[i] == L'\\') k = i + 1;      /* file name for the log */
+    for (i = 0; file[k + i] && i < s->fromlen - 1; i++) s->from[i] = file[k + i] < 128 ? (char)file[k + i] : '?';
+    s->from[i] = 0;
+    s->tried++;
+    if (!d) return;
+    if (s->want && len != s->want) { sm_free(d); return; }
+    s->got = d; s->len = len;
+}
+
+/* dir: a MAX_PATH buffer holding a folder; looks at depth more levels below */
+static void sm_walk(struct sm_search *s, WCHAR *dir, int depth)
+{
+    WIN32_FIND_DATAW fd; HANDLE f; int n = lstrlenW(dir), m;
+    if (n + 3 >= MAX_PATH) return;
+    lstrcpyW(dir + n, L"\\*");
+    f = FindFirstFileW(dir, &fd);
+    dir[n] = 0;
+    if (f == INVALID_HANDLE_VALUE) return;
+    do
+    {
+        if (fd.cFileName[0] == L'.') continue;
+        m = lstrlenW(fd.cFileName);
+        if (n + 1 + m >= MAX_PATH) continue;
+        dir[n] = L'\\'; lstrcpyW(dir + n + 1, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (depth > 0) sm_walk(s, dir, depth - 1); }
+        else if (sm_is_arch(fd.cFileName, s->arch)) sm_try(s, dir);
+        dir[n] = 0;
+    } while (!s->got && FindNextFileW(f, &fd));
+    FindClose(f);
+}
+
+static mb_u8 *sm_load(const char *arch, const char *name, mb_size want, mb_size *len, char *from, int fromlen)
+{
+    struct sm_search s = { arch, name, want, 0, 0, from, fromlen, 0 };
+    WCHAR dir[MAX_PATH]; int i, k = 0, up;
+    if (!GetModuleFileNameW(NULL, dir, MAX_PATH)) return 0;
+    /* the game's folder, then the one above it (as MVGL.FileLoader looks) */
+    for (up = 0; up < 2 && !s.got; up++)
+    {
+        for (i = 0, k = 0; dir[i]; i++) if (dir[i] == L'\\' || dir[i] == L'/') k = i;
+        if (!k) break;
+        dir[k] = 0;
+        sm_walk(&s, dir, 3);
+    }
+    if (!s.got) return 0;
+    *len = s.len;
+    return s.got;
+}
+#endif
 
 #ifndef SHOPMOD_HOSTTEST
 /* first match of pat (0x100 = any byte) in the EXE's sections, like Reloaded's scanner */
@@ -243,7 +390,6 @@ static void shopmod_install(HMODULE exe)
         return;
     }
     InitializeCriticalSection(&sm_lock);
-    /* ReadFile first: the GetFileSize hook calls the original ReadFile */
     if (!(sm_read_orig = (sm_readfile_fn)sm_hook(rd, 13, (void *)sm_read_hook)) ||
         !(sm_size_orig = (sm_getsize_fn)sm_hook(sz, 16, (void *)sm_size_hook)))
     {

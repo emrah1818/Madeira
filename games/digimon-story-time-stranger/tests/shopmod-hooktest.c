@@ -2,7 +2,10 @@
 /* Host test of the shop hooks in shopmod.c on Linux x86-64: two functions with
  * the game's first bytes (Windows calling convention) serve files from a
  * folder; shopmod.c hooks them through its trampolines as in the game.
- * The output file holds the whole buffer the game got (table + zero padding).
+ * Like the game on the iPad, the fake read of shop/develop tables returns 0
+ * and leaves junk in the buffer (it would finish later); shopmod.c must not
+ * need it. shopmod.c's tables come from <folder>/<archive>.dx11.mvgl.
+ * The output file holds the whole buffer the game got.
  * usage: shopmod-hooktest <archive folder> <out prefix> <path in archive>... */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -43,9 +46,25 @@ static void hlog(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(
 
 #define SHOPMOD_HOSTTEST
 #define SM_ABI __attribute__((ms_abi))
-#include "../shopmod.c"
-
 static const char *archive;
+static int arch_reads;
+static int fake_rd(void *h, unsigned long long off, void *buf, unsigned n)
+{ arch_reads++; return fseek(h, (long)off, SEEK_SET) == 0 && fread(buf, 1, n, h) == n; }
+static unsigned char *sm_load(const char *arch, const char *name, unsigned long long want,
+                              unsigned long long *len, char *from, int fromlen);
+#include "../shopmod.c"
+static mb_u8 *sm_load(const char *arch, const char *name, mb_size want, mb_size *len, char *from, int fromlen)
+{
+    char f[512]; FILE *fp; mb_u8 *d; mb_size l = 0;
+    snprintf(f, sizeof f, "%s/%s.dx11.mvgl", archive, arch);
+    snprintf(from, fromlen, "%s.dx11.mvgl", arch);
+    if (!(fp = fopen(f, "rb"))) return 0;
+    d = mv_extract(fp, fake_rd, sm_alloc, sm_free, name, &l);
+    fclose(fp);
+    if (!d || (want && l != want)) { if (d) sm_free(d); return 0; }
+    *len = l; return d;
+}
+
 SM_ABI INT_PTR fake_size_impl(void *p1, const char *path, long long *size, void *p4);
 SM_ABI unsigned char fake_read_impl(const char *path, void *buf, unsigned size);
 SM_ABI INT_PTR game_getsize(void *p1, const char *path, long long *size, void *p4, int p5);
@@ -77,6 +96,7 @@ SM_ABI unsigned char fake_read_impl(const char *path, void *buf, unsigned size)
 {
     char f[512]; FILE *fp; size_t n; fname(f, path);
     if (!(fp = fopen(f, "rb"))) return 0;
+    if (sm_which(path)) { memset(buf, 0xcd, size); fclose(fp); printf("  (game's own read of %s: returns 0, buffer not ready)\n", path); return 0; }
     n = fread(buf, 1, size, fp); fclose(fp);
     if (n != size) { printf("FAIL: game read asked for %u bytes, file has %zu\n", size, n); exit(1); }
     return 1;
@@ -97,7 +117,7 @@ int main(int argc, char **argv)
         {
             if (!game_getsize((void *)0x1234, argv[k], &size, NULL, 0)) { puts("no such file"); return 1; }
             free(buf); buf = malloc(size);
-            if (!game_readfile(argv[k], buf, (unsigned)size)) { puts("read failed"); return 1; }
+            if (!game_readfile(argv[k], buf, (unsigned)size)) { printf("%s: read returned 0\n", argv[k]); break; }
         }
         sprintf(out, "%s-%d", argv[2], k - 3);
         fp = fopen(out, "wb"); fwrite(buf, 1, size, fp); fclose(fp);

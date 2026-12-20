@@ -15,7 +15,7 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
 3. **Alle Digi-Eier bei Zudomon und Wendimon** (ohne Reloaded-II, nur im Speicher, nach dem Vorbild von Nexus-Mod 92 *Early Digimentals*):
    - Zudomon und Wendimon (Labor-Werkstätten) stellen alle 11 Digi-Eier her (Mut, Freundschaft, Liebe, Aufrichtigkeit, Wissen, Zuverlässigkeit, Hoffnung, Licht, Wunder, Schicksal, Güte), dazu die Spirits der Flamme und des Lichts und das Omni Blade. Jedes kostet 10.000 Bits und braucht keine Materialien.
    - Alles, was Zudomon sonst erst im Lauf der Story anbietet (56 Einträge wie Brunnen, Iglu, Spielplatz, Zug, Training-Sets B und C), gibt es sofort.
-   - Die DLL hakt sich an denselben Stellen ein wie der MVGL.FileLoader von DSTS.ModLoader. Lädt das Spiel `data/shop.mbe` oder `data/develop.mbe`, baut sie die Tabelle in seinem Lesepuffer um. Die Spieldateien bleiben unverändert.
+   - Die DLL hakt sich an denselben Stellen ein wie der MVGL.FileLoader von DSTS.ModLoader. Fragt das Spiel nach `data/shop.mbe` oder `data/develop.mbe`, liest die DLL die Tabelle selbst aus dem Archiv auf der Festplatte (`patch.*.mvgl` im Spielordner), baut sie um und gibt sie dem Spiel direkt, genau wie der FileLoader. (Die eigene Lesefunktion des Spiels wird erst später im Hintergrund fertig, deshalb lässt sich ihr Puffer nicht umbauen.) Die Spieldateien bleiben unverändert.
    - Lässt sich die Rezept-Tabelle nicht ändern, verkaufen die beiden die Eier mit den Original-Rezepten (mit Materialien, ohne Ei der Güte).
    - Nach einem Spiel-Update, das diese Stellen oder die Tabellen ändert, lässt die DLL die Shops so, wie sie sind (Hinweis im Log).
    - Ausschalten: eine leere Datei `shopmod-off.txt` neben die `dinput8.dll` legen. Gekaufte Eier bleiben im Spielstand. Mehr Log-Ausgabe: `shopmod-debug.txt`.
@@ -23,8 +23,9 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
 In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
 ```
 [shopmod] on: ReadFile at +0x..., GetFileSize at +0x...
-[shopmod] patch/data/develop.mbe: ... bytes, 16 rows added, 0 Zudomon story locks removed
-[shopmod] patch/data/shop.mbe: ... bytes, 32 rows added, 56 Zudomon story locks removed, own recipes (no materials)
+[shopmod] patch\data\develop.mbe: read from patch....mvgl, ... bytes, 16 rows added, 0 Zudomon story locks removed
+[shopmod] patch/data/shop.mbe: read from patch....mvgl, ... bytes, 32 rows added, 56 Zudomon story locks removed, own recipes (no materials)
+[shopmod] patch/data/shop.mbe: patched table handed to the game
 [respatch] resolution table patched: menu 1280x800 -> 1152x800
 [respatch] aspect fix on: 12 of 12 places (16:10 base, Vert+, HUD, no cinema bars)
 [memhack] GlobalMemoryStatusEx: total ... -> 16384 MB ...
@@ -86,11 +87,12 @@ Rückgängig machen: `dinput8.dll` aus dem Spielordner löschen.
 ```
 sh build.sh      # braucht MinGW-w64: apt install gcc-mingw-w64-x86-64
 ```
-`respatch_data.h` enthält die 12 Byte-Stellen des ResPatchers (alt → neu), `shopmod.c` und `mbepatch.h` den Zudomon-Shop, `memhack.c` den Rest.
+`respatch_data.h` enthält die 12 Byte-Stellen des ResPatchers (alt → neu), `shopmod.c`, `mbepatch.h` und `mvgl.h` (Archiv-Leser mit LZ4) den Zudomon-Shop, `memhack.c` den Rest.
 
 Tests (Linux, gcc und Python 3), mit aus dem Spiel exportierten Tabellen (z. B. `data/Base` aus ElderLich/Time-Stranger-Mod-Studio):
 ```
 python3 tests/run-mbepatch-test.py <Base-Ordner>   # Tabellen-Patcher
 gcc -O2 -o hooktest tests/shopmod-hooktest.c        # Hooks und Trampoline (x86-64, Windows-Aufrufkonvention)
-./hooktest <Ordner mit patch/data/*.mbe> out patch/data/develop.mbe patch/data/shop.mbe
+python3 tests/mvgl.py <Ordner>/patch.dx11.mvgl 'data\develop.mbe=<Ordner>/patch/data/develop.mbe' 'data\shop.mbe=<Ordner>/patch/data/shop.mbe'
+./hooktest <Ordner> out patch/data/develop.mbe patch/data/shop.mbe
 ```

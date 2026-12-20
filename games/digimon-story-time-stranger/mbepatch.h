@@ -15,10 +15,11 @@
  *
  * What it does:
  *   shop.mbe / shop_lineup:   rows of lineup group 1000 (Zudomon, shop 150) lose
- *                             their story flag (column 8), and 11 rows are added
- *                             that sell the recipes below;
- *   develop.mbe / develop_item: 11 recipes 9901-9911 that make the Digi-Eggs
- *                             901-911 for 10000 bits each, without materials.
+ *                             their story flag (column 8); Zudomon and Wendimon
+ *                             (group 1001) get 16 rows each for the recipes below;
+ *   develop.mbe / develop_item: 16 recipes 9901-9916 that make items 901-916
+ *                             (Digi-Eggs, Spirits, Omni Blade) for 10000 bits
+ *                             each, without materials.
  * Rows whose ID is already there are not added again. If a table does not look
  * as expected, the file is left as it is. */
 
@@ -235,11 +236,21 @@ static int mb_rebuild(const struct mb_file *f, struct mb_job *job, mb_u8 *out, m
     return 1;
 }
 
-/* ---- the Zudomon Digi-Egg shop ---- */
-#define ZD_GROUP 1000          /* shop_lineup group of shop 150 (Zudomon) */
-#define ZD_EGGS 11             /* items 901-911 */
+/* ---- the Zudomon Digi-Egg shop ----
+ * Like Nexus mod 92 "Early Digimentals" (SlimeDoll), option AddCraft: rows in
+ * the crafting lineups of Zudomon (group 1000, shop 150) and Wendimon (group
+ * 1001, shop 151) that point at develop_item recipes, column 5 = 1 as in
+ * Vulcanusmon's own lineup. Here the recipes are our own 9901-9916 (no
+ * materials, 10000 bits); if develop.mbe could not be patched, the rows point
+ * at the game's recipes 103-117 instead (same materials as at Vulcanusmon), so
+ * a row never names a recipe that is not there. */
+#define ZD_GROUP 1000          /* Zudomon: also loses its story locks */
+#define ZD_ITEMS 16            /* 901-911 Digi-Eggs, 912-915 Spirits, 916 Omni Blade */
 #define ZD_RECIPE0 9901
-#define ZD_LINEUP0 100099901
+
+static const int zd_groups[2] = { 1000, 1001 };
+/* the game's recipe for items 901..916 (911, Digi-Egg of Kindness, has none) */
+static const int zd_vanilla[ZD_ITEMS] = { 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 0, 113, 114, 115, 116, 117 };
 
 static int zd_clear(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
 {
@@ -253,12 +264,21 @@ static int zd_has_id(const struct mb_file *f, const struct mb_sheet *sh, int id)
     return 0;
 }
 
+/* is there already a lineup row of this group for this recipe? */
+static int zd_has_lineup(const struct mb_file *f, const struct mb_sheet *sh, int group, int recipe)
+{
+    mb_u32 r;
+    for (r = 0; r < sh->nrows; r++) if (mb_int(f, sh, r, 1) == group && mb_int(f, sh, r, 3) == recipe) return 1;
+    return 0;
+}
+
 static const mb_u32 zd_lineup_types[10] = { MB_INT, MB_INT, MB_EMPTY, MB_INT, MB_EMPTY, MB_INT, MB_INT, MB_INT, MB_STR2, MB_EMPTY };
 
-/* which: 1 = shop.mbe, 2 = develop.mbe. Returns 1 if job is ready. */
-static int zd_prepare(struct mb_file *f, int which, struct mb_job *job)
+/* which: 1 = shop.mbe, 2 = develop.mbe. own_recipes (shop only): 1 if
+ * develop.mbe got recipes 9901-9916. Returns 1 if job is ready. */
+static int zd_prepare(struct mb_file *f, int which, int own_recipes, struct mb_job *job)
 {
-    mb_u32 i, c;
+    mb_u32 i, c, g;
     job->nadd = 0; job->clear = 0; job->cleared = 0;
     if (which == 1)
     {
@@ -266,14 +286,17 @@ static int zd_prepare(struct mb_file *f, int which, struct mb_job *job)
         if (!sh || sh->ncols != 10) return 0;
         for (c = 0; c < 10; c++) if (sh->types[c] != zd_lineup_types[c]) return 0;
         job->sheet = sh; job->addcols = 8; job->clear = zd_clear;
-        for (i = 0; i < ZD_EGGS; i++)
-        {
-            int *a = job->add[job->nadd];
-            if (zd_has_id(f, sh, ZD_LINEUP0 + i)) continue;
-            a[0] = ZD_LINEUP0 + i; a[1] = ZD_GROUP; a[2] = 0; a[3] = ZD_RECIPE0 + i;
-            a[4] = 0; a[5] = -1; a[6] = -1; a[7] = -1;
-            job->nadd++;
-        }
+        for (g = 0; g < 2; g++)
+            for (i = 0; i < ZD_ITEMS; i++)
+            {
+                int *a = job->add[job->nadd];
+                int recipe = own_recipes ? ZD_RECIPE0 + (int)i : zd_vanilla[i];
+                int id = zd_groups[g] * 100000 + (own_recipes ? 99000 + (int)i : 90000 + recipe);
+                if (!recipe || zd_has_lineup(f, sh, zd_groups[g], recipe) || zd_has_id(f, sh, id)) continue;
+                a[0] = id; a[1] = zd_groups[g]; a[2] = 0; a[3] = recipe;
+                a[4] = 0; a[5] = 1; a[6] = -1; a[7] = -1;
+                job->nadd++;
+            }
         return 1;
     }
     if (which == 2)
@@ -284,7 +307,7 @@ static int zd_prepare(struct mb_file *f, int which, struct mb_job *job)
         for (c = 0; c < 27; c++)
             if (sh->types[c] != ((c == 2 || (c >= 7 && (c - 7) % 3 == 0)) ? MB_EMPTY : MB_INT)) return 0;
         job->sheet = sh; job->addcols = 27;
-        for (i = 0; i < ZD_EGGS; i++)
+        for (i = 0; i < ZD_ITEMS; i++)
         {
             int *a = job->add[job->nadd];
             if (zd_has_id(f, sh, ZD_RECIPE0 + i)) continue;

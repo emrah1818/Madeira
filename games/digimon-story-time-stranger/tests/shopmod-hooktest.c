@@ -3,7 +3,7 @@
  * the game's first bytes (Windows calling convention) serve files from a
  * folder; shopmod.c hooks them through its trampolines as in the game.
  * The output file holds the whole buffer the game got (table + zero padding).
- * usage: shopmod-hooktest <archive folder> <path in archive> <out file> */
+ * usage: shopmod-hooktest <archive folder> <out prefix> <path in archive>... */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,25 +84,24 @@ SM_ABI unsigned char fake_read_impl(const char *path, void *buf, unsigned size)
 
 int main(int argc, char **argv)
 {
-    long long size = 0; void *buf = NULL; FILE *fp; int round;
+    long long size = 0; void *buf = NULL; FILE *fp; int round, k;
+    char out[512];
     if (argc < 4) return 2;
     archive = argv[1];
     InitializeCriticalSection(&sm_lock);
     sm_read_orig = (sm_readfile_fn)sm_hook((unsigned char *)game_readfile, 13, (void *)sm_read_hook);
     sm_size_orig = (sm_getsize_fn)sm_hook((unsigned char *)game_getsize, 16, (void *)sm_size_hook);
-    for (round = 0; round < 2; round++)   /* the second time comes from the cache */
+    for (k = 3; k < argc; k++)            /* files in the order the game loads them */
     {
-        if (!game_getsize((void *)0x1234, argv[2], &size, NULL, 0)) { puts("no such file"); return 1; }
-        free(buf); buf = malloc(size);
-        if (!game_readfile(argv[2], buf, (unsigned)size)) { puts("read failed"); return 1; }
-        printf("%s: %lld bytes\n", argv[2], size);
-    }
-    {   /* the table, then only zeros up to the reported size */
-        const unsigned char *b = buf; long long end = size;
-        while (end > 0 && !b[end - 1]) end--;
-        end = (end + 7) & ~7ll;   /* the table ends 8-aligned or on its own last byte */
-        fp = fopen(argv[3], "wb"); fwrite(buf, 1, size, fp); fclose(fp);
-        printf("reported %lld bytes, data up to %lld\n", size, end);
+        for (round = 0; round < 2; round++)   /* twice: a second load must work the same */
+        {
+            if (!game_getsize((void *)0x1234, argv[k], &size, NULL, 0)) { puts("no such file"); return 1; }
+            free(buf); buf = malloc(size);
+            if (!game_readfile(argv[k], buf, (unsigned)size)) { puts("read failed"); return 1; }
+        }
+        sprintf(out, "%s-%d", argv[2], k - 3);
+        fp = fopen(out, "wb"); fwrite(buf, 1, size, fp); fclose(fp);
+        printf("%s: %lld bytes -> %s\n", argv[k], size, out);
     }
     return 0;
 }

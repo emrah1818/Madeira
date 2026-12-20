@@ -12,18 +12,19 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
    - Die Basis ist 16:10: Das Bild wird oben und unten erweitert (Vert+), nicht verzerrt, und das HUD sitzt wie bei 16:10.
    - In Zwischensequenzen werden keine Kino-Balken gezeichnet.
    - Jede der 12 Code-Stellen und die Auflösungstabelle sucht die DLL über ihre Original-Bytes. Passt eine Stelle nicht eindeutig (etwa nach einem Spiel-Update), lässt sie den Fix weg, und das Spiel läuft normal.
-3. **Zudomon-Shop mit allen Digi-Eiern** (ohne Reloaded-II, nur im Speicher):
-   - Zudomon (Labor-Werkstatt) verkauft alle 11 Digi-Eier: Mut, Freundschaft, Liebe, Aufrichtigkeit, Wissen, Zuverlässigkeit, Hoffnung, Licht, Wunder, Schicksal und Güte. Jedes kostet 10.000 Bits und braucht keine Materialien.
+3. **Alle Digi-Eier bei Zudomon und Wendimon** (ohne Reloaded-II, nur im Speicher, nach dem Vorbild von Nexus-Mod 92 *Early Digimentals*):
+   - Zudomon und Wendimon (Labor-Werkstätten) stellen alle 11 Digi-Eier her (Mut, Freundschaft, Liebe, Aufrichtigkeit, Wissen, Zuverlässigkeit, Hoffnung, Licht, Wunder, Schicksal, Güte), dazu die Spirits der Flamme und des Lichts und das Omni Blade. Jedes kostet 10.000 Bits und braucht keine Materialien.
    - Alles, was Zudomon sonst erst im Lauf der Story anbietet (56 Einträge wie Brunnen, Iglu, Spielplatz, Zug, Training-Sets B und C), gibt es sofort.
-   - Die DLL hakt sich an denselben Stellen ein wie der MVGL.FileLoader von DSTS.ModLoader. Lädt das Spiel `data\shop.mbe` oder `data\develop.mbe`, erweitert sie die Tabelle im Speicher. Die Spieldateien bleiben unverändert.
-   - Nach einem Spiel-Update, das diese Stellen oder die Tabellen ändert, lässt die DLL den Shop einfach so, wie er ist (Hinweis im Log).
-   - Ausschalten: eine leere Datei `shopmod-off.txt` neben die `dinput8.dll` legen. Gekaufte Eier bleiben im Spielstand.
+   - Die DLL hakt sich an denselben Stellen ein wie der MVGL.FileLoader von DSTS.ModLoader. Lädt das Spiel `data/shop.mbe` oder `data/develop.mbe`, baut sie die Tabelle in seinem Lesepuffer um. Die Spieldateien bleiben unverändert.
+   - Lässt sich die Rezept-Tabelle nicht ändern, verkaufen die beiden die Eier mit den Original-Rezepten (mit Materialien, ohne Ei der Güte).
+   - Nach einem Spiel-Update, das diese Stellen oder die Tabellen ändert, lässt die DLL die Shops so, wie sie sind (Hinweis im Log).
+   - Ausschalten: eine leere Datei `shopmod-off.txt` neben die `dinput8.dll` legen. Gekaufte Eier bleiben im Spielstand. Mehr Log-Ausgabe: `shopmod-debug.txt`.
 
 In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
 ```
 [shopmod] on: ReadFile at +0x..., GetFileSize at +0x...
-[shopmod] patch\data\shop.mbe: ... bytes, 11 rows added, 56 Zudomon story locks removed
-[shopmod] patch\data\develop.mbe: ... bytes, 11 rows added, 0 Zudomon story locks removed
+[shopmod] patch/data/develop.mbe: ... bytes, 16 rows added, 0 Zudomon story locks removed
+[shopmod] patch/data/shop.mbe: ... bytes, 32 rows added, 56 Zudomon story locks removed, own recipes (no materials)
 [respatch] resolution table patched: menu 1280x800 -> 1152x800
 [respatch] aspect fix on: 12 of 12 places (16:10 base, Vert+, HUD, no cinema bars)
 [memhack] GlobalMemoryStatusEx: total ... -> 16384 MB ...
@@ -91,4 +92,5 @@ Tests (Linux, gcc und Python 3), mit aus dem Spiel exportierten Tabellen (z. B. 
 ```
 python3 tests/run-mbepatch-test.py <Base-Ordner>   # Tabellen-Patcher
 gcc -O2 -o hooktest tests/shopmod-hooktest.c        # Hooks und Trampoline (x86-64, Windows-Aufrufkonvention)
+./hooktest <Ordner mit patch/data/*.mbe> out patch/data/develop.mbe patch/data/shop.mbe
 ```

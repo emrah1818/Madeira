@@ -29,6 +29,7 @@ static CRITICAL_SECTION sm_lock;
 struct sm_entry { char path[96]; long long orig_size; };
 static struct sm_entry sm_cache[16];
 static int sm_ncache;
+static int sm_dev_ok;            /* develop.mbe got recipes 9901-9916 */
 static struct mb_file sm_file;
 static struct mb_job sm_job;
 
@@ -142,7 +143,7 @@ static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned s
     copy = HeapAlloc(heap, 0, (SIZE_T)orig);
     if (!copy) { LeaveCriticalSection(&sm_lock); return r; }
     mb_cpy(copy, b, orig);
-    if (!mb_parse(&sm_file, copy, (mb_size)orig) || !zd_prepare(&sm_file, which, &sm_job) ||
+    if (!mb_parse(&sm_file, copy, (mb_size)orig) || !zd_prepare(&sm_file, which, sm_dev_ok, &sm_job) ||
         !mb_rebuild(&sm_file, &sm_job, NULL, &outlen) || outlen > (mb_size)size)
         SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
     else if (!mb_rebuild(&sm_file, &sm_job, b, &len2) || len2 != outlen)
@@ -154,8 +155,10 @@ static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned s
     else
     {
         mb_zero(b + outlen, size - outlen);
-        SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed\r\n",
-               path, (unsigned)orig, (unsigned)outlen, sm_job.nadd, sm_job.cleared);
+        if (which == 2) sm_dev_ok = 1;
+        SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed%s\r\n",
+               path, (unsigned)orig, (unsigned)outlen, sm_job.nadd, sm_job.cleared,
+               which == 1 ? (sm_dev_ok ? ", own recipes (no materials)" : ", game recipes (with materials)") : "");
     }
     HeapFree(heap, 0, copy);
     LeaveCriticalSection(&sm_lock);

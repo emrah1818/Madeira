@@ -32,7 +32,25 @@ static struct mb_job sm_job;
 
 static char sm_lower(char c) { return (c >= 'A' && c <= 'Z') ? c + 32 : (c == '/' ? '\\' : c); }
 
-static int sm_debug;            /* shopmod-debug.txt: log the paths the game asks for */
+static int sm_debug;            /* shopmod-debug.txt: log the data tables the game asks for */
+static volatile LONG sm_dbgn;
+/* shop lines are always written, even when the log is full of other things */
+#define SM_LOG(...) do { InterlockedIncrement(&log_force); hlog(__VA_ARGS__); InterlockedDecrement(&log_force); } while (0)
+
+/* debug: every path with "data/" or "shop"/"develop" in it (not images or text) */
+static int sm_dbg_path(const char *p)
+{
+    int i;
+    if (!sm_debug || !p) return 0;
+    for (i = 0; p[i]; i++)
+    {
+        if ((p[i] == '/' || p[i] == '\\') && p[i + 1] == 'd' && p[i + 2] == 'a' && p[i + 3] == 't' &&
+            p[i + 4] == 'a' && (p[i + 5] == '/' || p[i + 5] == '\\')) return 1;
+        if (sm_lower(p[i]) == 's' && sm_lower(p[i + 1]) == 'h' && sm_lower(p[i + 2]) == 'o' && sm_lower(p[i + 3]) == 'p') return 1;
+        if (sm_lower(p[i]) == 'd' && sm_lower(p[i + 1]) == 'e' && sm_lower(p[i + 2]) == 'v' && sm_lower(p[i + 3]) == 'e') return 1;
+    }
+    return 0;
+}
 
 /* 1 = shop.mbe, 2 = develop.mbe, 0 = not ours. Matches "...\\data\\shop.mbe" with any
  * archive in front (app_0, patch, ...) or none, / or \\, any case. */
@@ -77,19 +95,19 @@ static void sm_build(const char *path, int which, long long size)
     if (!orig) return;
     if (!sm_read_orig(path, orig, (unsigned)size))
     {
-        hlog("[shopmod] %s: reading the original failed - left alone\r\n", path);
+        SM_LOG("[shopmod] %s: reading the original failed - left alone\r\n", path);
         HeapFree(heap, 0, orig); return;
     }
     if (!mb_parse(&sm_file, orig, (mb_size)size) || !zd_prepare(&sm_file, which, &sm_job) ||
         !mb_rebuild(&sm_file, &sm_job, NULL, &outlen))
     {
-        hlog("[shopmod] %s: table not as expected - left alone\r\n", path);
+        SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
         HeapFree(heap, 0, orig); return;
     }
     out = HeapAlloc(heap, 0, (SIZE_T)outlen);
     if (!out || !mb_rebuild(&sm_file, &sm_job, out, &len2) || len2 != outlen)
     {
-        hlog("[shopmod] %s: rebuild failed - left alone\r\n", path);
+        SM_LOG("[shopmod] %s: rebuild failed - left alone\r\n", path);
         if (out) HeapFree(heap, 0, out);
         HeapFree(heap, 0, orig); return;
     }
@@ -99,7 +117,7 @@ static void sm_build(const char *path, int which, long long size)
     for (i = 0; path[i] && i < (int)sizeof(e->path) - 1; i++) e->path[i] = sm_lower(path[i]);
     e->path[i] = 0;
     e->orig_size = size; e->data = out; e->len = outlen;
-    hlog("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed\r\n",
+    SM_LOG("[shopmod] %s: %u -> %u bytes, %u rows added, %u Zudomon story locks removed\r\n",
          path, (unsigned)size, (unsigned)outlen, sm_job.nadd, sm_job.cleared);
 }
 
@@ -107,7 +125,8 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
 {
     INT_PTR r = sm_size_orig(p1, path, size, p4, p5);
     int which = sm_which(path);
-    if (sm_debug && path) hlog("[shopmod] GetFileSize \"%s\" -> %d, %d bytes\r\n", path, (int)r, size ? (int)*size : -1);
+    if (sm_dbg_path(path) && InterlockedIncrement(&sm_dbgn) < 1500)
+        SM_LOG("[shopmod] GetFileSize \"%s\" -> %d, %d bytes\r\n", path, (int)r, size ? (int)*size : -1);
     if (!which || !r || !size || *size <= 0) return r;
     EnterCriticalSection(&sm_lock);
     if (sm_busy_tid != GetCurrentThreadId())           /* not while we read the original */
@@ -116,7 +135,11 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
         sm_busy_tid = GetCurrentThreadId();
         sm_build(path, which, *size);
         sm_busy_tid = 0;
-        if ((e = sm_lookup(path)) && e->orig_size == *size) *size = (long long)e->len;
+        if ((e = sm_lookup(path)) && e->orig_size == *size)
+        {
+            *size = (long long)e->len;
+            if (sm_debug) SM_LOG("[shopmod] %s: size reported as %u\r\n", path, (unsigned)e->len);
+        }
     }
     LeaveCriticalSection(&sm_lock);
     return r;
@@ -124,7 +147,8 @@ static INT_PTR SM_ABI sm_size_hook(void *p1, const char *path, long long *size, 
 
 static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned size)
 {
-    if (sm_debug && path) hlog("[shopmod] ReadFile \"%s\" %u bytes\r\n", path, size);
+    if (sm_dbg_path(path) && InterlockedIncrement(&sm_dbgn) < 1500)
+        SM_LOG("[shopmod] ReadFile \"%s\" %u bytes\r\n", path, size);
     if (sm_which(path) && buf)
     {
         struct sm_entry *e; int done = 0;
@@ -133,6 +157,7 @@ static unsigned char SM_ABI sm_read_hook(const char *path, void *buf, unsigned s
         {
             mb_cpy(buf, e->data, e->len);
             done = 1;
+            if (sm_debug) SM_LOG("[shopmod] %s: patched table handed out\r\n", path);
         }
         LeaveCriticalSection(&sm_lock);
         if (done) return 1;
@@ -201,20 +226,20 @@ static void shopmod_install(HMODULE exe)
     lstrcpyW(off, logpath);
     for (i = 0; off[i]; i++) if (off[i] == L'\\') p = &off[i];
     if (p) lstrcpyW(p + 1, L"shopmod-off.txt");
-    hlog("[shopmod] start\r\n");
+    SM_LOG("[shopmod] start\r\n");
     if (p) lstrcpyW(p + 1, L"shopmod-debug.txt");
-    if (GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES) { sm_debug = 1; logged = -400; hlog("[shopmod] debug on\r\n"); }
+    if (GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES) { sm_debug = 1; SM_LOG("[shopmod] debug on (data tables only)\r\n"); }
     if (p) lstrcpyW(p + 1, L"shopmod-off.txt");
     if (GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES)
     {
-        hlog("[shopmod] shopmod-off.txt found - Zudomon shop left as it is\r\n");
+        SM_LOG("[shopmod] shopmod-off.txt found - Zudomon shop left as it is\r\n");
         return;
     }
     rd = sm_scan(base, p_read, 13, &nrd);
     for (i = 0; i < 2 && !sz; i++) sz = sm_scan(base, p_size[i], 31, &nsz);
     if (!rd || !sz)
     {
-        hlog("[shopmod] file functions not found (ReadFile %d, GetFileSize %d hits) - shop mod off\r\n", nrd, nsz);
+        SM_LOG("[shopmod] file functions not found (ReadFile %d, GetFileSize %d hits) - shop mod off\r\n", nrd, nsz);
         return;
     }
     InitializeCriticalSection(&sm_lock);
@@ -222,10 +247,10 @@ static void shopmod_install(HMODULE exe)
     if (!(sm_read_orig = (sm_readfile_fn)sm_hook(rd, 13, (void *)sm_read_hook)) ||
         !(sm_size_orig = (sm_getsize_fn)sm_hook(sz, 16, (void *)sm_size_hook)))
     {
-        hlog("[shopmod] hook failed - shop mod off\r\n");
+        SM_LOG("[shopmod] hook failed - shop mod off\r\n");
         return;
     }
-    hlog("[shopmod] on: ReadFile at +0x%x (%d hits), GetFileSize at +0x%x (%d hits)\r\n",
+    SM_LOG("[shopmod] on: ReadFile at +0x%x (%d hits), GetFileSize at +0x%x (%d hits)\r\n",
          (unsigned)(rd - base), nrd, (unsigned)(sz - base), nsz);
 }
 #endif

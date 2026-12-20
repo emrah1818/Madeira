@@ -14,12 +14,13 @@
 static HMODULE real, self;
 static WCHAR logpath[MAX_PATH];
 static int logged;
+static volatile LONG log_force;   /* >0: write even when the log is full */
 static HMODULE mods[512];
 
 static void hlog(const char *fmt, ...)
 {
     char buf[512]; va_list ap; DWORD n, w; HANDLE f;
-    if (logged > 200) return;
+    if (logged > 200 && !log_force) return;
     logged++;
     va_start(ap, fmt); n = wvsprintfA(buf, fmt, ap); va_end(ap);
     OutputDebugStringA(buf);

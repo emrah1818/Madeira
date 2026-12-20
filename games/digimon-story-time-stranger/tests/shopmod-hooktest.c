@@ -14,7 +14,10 @@
 
 /* the few Windows bits shopmod.c needs */
 typedef long long INT_PTR; typedef unsigned long DWORD; typedef void *HANDLE; typedef size_t SIZE_T;
-typedef pthread_mutex_t CRITICAL_SECTION;
+typedef pthread_mutex_t CRITICAL_SECTION; typedef long LONG;
+static volatile LONG log_force;
+static LONG InterlockedIncrement(volatile LONG *p) { return __sync_add_and_fetch(p, 1); }
+static LONG InterlockedDecrement(volatile LONG *p) { return __sync_sub_and_fetch(p, 1); }
 #define MEM_COMMIT 0
 #define MEM_RESERVE 0
 #define PAGE_EXECUTE_READWRITE 0

@@ -162,7 +162,7 @@ assert swift_code.count('rwAliasHint()') == 5 and swift_code.count('!rwAliasKeep
     'hold before pool setup, then protect the ordinary, low and split RW aliases'
 assert '_ = rwAliasHint()' in swift_code
 assert 'MadeiraConfig.gameValue("env.MADEIRA_SC_PA_POOLS") ?? MadeiraConfig.get("env.MADEIRA_SC_PA_POOLS")' in swift
-assert 'guard v.hasPrefix("2") else { return 0x7000000000 }' in swift
+assert 'guard v.hasPrefix("2") else { return defaultRwAliasHint() }' in swift
 print('PASS: the app moves the RW alias and holds 0x7000000000 only for env.MADEIRA_SC_PA_POOLS = 2')
 
 harness = r'''

@@ -1153,3 +1153,123 @@ struct StockJITBolt: View {
         .task { memory = EntitlementStatus.check().increasedMemory }
     }
 }
+
+// MARK: - Will it run? (will-it-run)
+
+/// (will-it-run) Under Play on the game page: what Madeira already knows that can stop this game
+/// or spoil it, before the player waits through a start. Each line comes from something real on
+/// this device or in the tested results (run-status.json); nothing is guessed. The card is hidden
+/// when there is nothing to say. Play asks "Play anyway?" once per visit to the page, only when
+/// the game did not open when tested. Builds 49/50 had a card like this (LaunchCheck.swift);
+/// that code was lost, so this one is new. env.MADEIRA_WILL_IT_RUN = 1 shows the card and the question (off by default).
+enum WillItRun {
+    static let enabled = MadeiraConfig.flag("MADEIRA_WILL_IT_RUN", fallback: false)
+    /// Less free space than this and a game may fail writing saves or shader caches.
+    static let lowSpaceBytes: Int64 = 2 * 1_073_741_824
+
+    struct Item: Identifiable, Equatable {
+        enum Level: Equatable { case stop, warn, info }
+        let id: String
+        let level: Level
+        let symbol: String
+        let text: String
+        var color: Color {
+            switch level {
+            case .stop: return .red
+            case .warn: return .orange
+            case .info: return .secondary
+            }
+        }
+    }
+
+    /// Anti-cheat that the game ships in its own folder (top level or one folder down), by its
+    /// folder name. Read off the main thread; nil when there is none or the folder can't be read.
+    static func antiCheat(in folder: URL) -> String? {
+        let fm = FileManager.default
+        func mark(_ name: String) -> String? {
+            let lower = name.lowercased()
+            if lower.hasPrefix("easyanticheat") { return "Easy Anti-Cheat" }
+            if lower == "battleye" || lower.hasPrefix("battleye_") { return "BattlEye" }
+            return nil
+        }
+        guard let top = try? fm.contentsOfDirectory(atPath: folder.path) else { return nil }
+        for name in top { if let found = mark(name) { return found } }
+        for name in top.prefix(64) {
+            var isDirectory: ObjCBool = false
+            let sub = folder.appendingPathComponent(name)
+            guard fm.fileExists(atPath: sub.path, isDirectory: &isDirectory), isDirectory.boolValue,
+                  let inner = try? fm.contentsOfDirectory(atPath: sub.path) else { continue }
+            for innerName in inner { if let found = mark(innerName) { return found } }
+        }
+        return nil
+    }
+
+    /// The question Play asks first, or nil to start at once.
+    @MainActor static func playAnywayQuestion(_ entry: LibraryEntry) -> String? {
+        guard enabled else { return nil }
+        let status = RunStatusStore.status(entry)
+        guard status.tier == .doesntRun, let result = status.result else { return nil }
+        return String(format: L("%@ didn't open when it was tested on %@. It may not start now either."), entry.title, result.build)
+    }
+
+    /// The card's lines, most serious first.
+    @MainActor static func items(_ entry: LibraryEntry, antiCheat: String?, freeBytes: Int64?) -> [Item] {
+        guard enabled, entry.desktop != true else { return [] }
+        var out: [Item] = []
+        let status = RunStatusStore.status(entry)
+        if let result = status.result {
+            let summary = result.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tested = String(format: L("Tested on %@: %@"), result.build, status.tier.word)
+                + (summary.isEmpty ? "" : ". " + summary)
+            switch status.tier {
+            case .doesntRun: out.append(Item(id: "tier", level: .stop, symbol: status.tier.symbol, text: tested))
+            case .startsOnly, .runsWithProblems: out.append(Item(id: "tier", level: .warn, symbol: status.tier.symbol, text: tested))
+            default: break
+            }
+        }
+        if RunBadge.stoppedLastTime(entry) {
+            out.append(Item(id: "stopped", level: .warn, symbol: "exclamationmark.triangle.fill",
+                            text: L("It stopped by itself last time on this device. Get Help, on this page, can look at why.")))
+        }
+        if let antiCheat {
+            let offline = entry.epicAppName.map { LibraryEntry.epicAntiCheatOffProgram[$0] != nil } == true && entry.epicAntiCheatOff != false
+            out.append(offline
+                ? Item(id: "anticheat", level: .info, symbol: "shield.lefthalf.filled",
+                       text: String(format: L("Uses %@. Madeira starts its mode without anti-cheat, so online play may be limited."), antiCheat))
+                : Item(id: "anticheat", level: .warn, symbol: "shield.slash",
+                       text: String(format: L("Uses %@, which can't run on iOS. Online modes won't work; offline or single player may."), antiCheat)))
+        }
+        if let freeBytes, freeBytes < lowSpaceBytes {
+            out.append(Item(id: "space", level: .warn, symbol: "internaldrive",
+                            text: String(format: L("Only %@ free. Games need room for saves and shader caches."),
+                                         ByteCountFormatter.string(fromByteCount: max(0, freeBytes), countStyle: .file))))
+        }
+        if VCRedistModel.enabled, !VCRedistModel.shared.complete {
+            out.append(Item(id: "vcredist", level: .info, symbol: "puzzlepiece.extension",
+                            text: L("The Visual C++ runtime isn't installed. Many games need it: Settings › Visual C++ runtimes.")))
+        }
+        let order: [Item.Level: Int] = [.stop: 0, .warn: 1, .info: 2]
+        return out.enumerated().sorted { (order[$0.element.level]!, $0.offset) < (order[$1.element.level]!, $1.offset) }.map(\.element)
+    }
+}
+
+/// (will-it-run) The card under Play.
+struct WillItRunCard: View {
+    let items: [WillItRun.Item]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("Before you play")).font(.subheadline.weight(.semibold))
+            ForEach(items) { item in
+                Label {
+                    Text(item.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: item.symbol).foregroundStyle(item.color)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .newLookCard()
+    }
+}

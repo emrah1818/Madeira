@@ -6,9 +6,10 @@
 #    must have each of its .patch files reverse-apply on the FEX tree. Other folders are listed as "not queued".
 # Prints PASS or FAIL (with the missing names). Exit 0 / 1. Changes nothing.
 set -u
-R="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
-PP="${PENDING_PRS:-$R/pending-prs}"
+R="${1:-$HOME/Madeira}"
+PP="${PENDING_PRS:-/mnt/c/Users/cam/Desktop/claudepot/pending-prs}"
 S="${2:-}"
+if [ -z "$S" ]; then S="$(ls -d "$HOME"/build-0.2.*/brief/build-0.2.*/ 2>/dev/null | sort -V | tail -1)"; fi
 fail=0; missing=()
 echo "check-fex-patches-applied: repo $R, FEX $(git -C "$R/FEX" rev-parse --short HEAD 2>/dev/null || echo unknown), brief ${S:-none}"
 out="$(bash "$R/build/fex-patches/apply.sh" --check 2>&1)"; rc=$?

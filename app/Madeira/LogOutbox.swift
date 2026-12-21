@@ -8,11 +8,17 @@
 import Foundation
 import Network
 import SwiftUI
+import UIKit
 
 final class LogOutbox: NSObject, ObservableObject, URLSessionDataDelegate {
     static let shared = LogOutbox()
-    // Off unless set: test builds set it (TestDefaults), public builds do not.
-    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_LOG_OUTBOX", fallback: false) }
+    // (log-every-run, Dec 18 2026, Cameron: "we need to get more logging") ON in every build, public too.
+    // Was: off unless a test build set it, so public players sent no full logs at all. Off: env.MADEIRA_LOG_OUTBOX = 0.
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_LOG_OUTBOX", fallback: true) }
+    /// (log-every-run) Every game run's log goes up, also runs that ended normally or were quit, and the
+    /// whole app log of each Madeira session, at the next start. Off: env.MADEIRA_LOG_EVERY_RUN = 0
+    /// (then only runs that crashed send, as in 215). Still needs Settings > Logs > Send crash reports on.
+    static var everyRun: Bool { autoSend && MadeiraConfig.flag("MADEIRA_LOG_EVERY_RUN", fallback: true) }
 
     struct Item: Codable {
         var id: String
@@ -44,6 +50,17 @@ final class LogOutbox: NSObject, ObservableObject, URLSessionDataDelegate {
         c.timeoutIntervalForResource = 24 * 3600
         return URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }()
+    /// (log-every-run) While Madeira is on screen, uploads go through a normal session: iOS may hold
+    /// background-session uploads for its energy budget even when started in the foreground
+    /// (developer.apple.com/forums/thread/849761). Cut off by the app leaving: kept, and the retry goes
+    /// through the background session. Off: env.MADEIRA_LOG_FG_SESSION = 0.
+    private lazy var fgSession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.waitsForConnectivity = false
+        c.timeoutIntervalForRequest = 120
+        return URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }()
+    private var onScreen = false
 
     static let maxBody = 80 * 1024 * 1024        // the server takes 90 MB; a bigger log keeps its END
     static let maxDisk: UInt64 = 2 * 1024 * 1024 * 1024
@@ -63,6 +80,13 @@ final class LogOutbox: NSObject, ObservableObject, URLSessionDataDelegate {
         monitor.start(queue: DispatchQueue(label: "madeira.log-outbox.path"))
         DispatchQueue.main.async {
             self.timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.kick() }
+            self.setOnScreen(UIApplication.shared.applicationState == .active)
+            NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.setOnScreen(true); self?.kick()
+            }
+            NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.setOnScreen(false)
+            }
         }
         _ = session  // reattaches to uploads a closed Madeira left running
         kick()
@@ -96,6 +120,8 @@ final class LogOutbox: NSObject, ObservableObject, URLSessionDataDelegate {
 
     // MARK: Sending
 
+    private func setOnScreen(_ value: Bool) { lock.lock(); onScreen = value; lock.unlock() }
+
     func kick() {
         guard Self.enabled else { return }
         DispatchQueue.global(qos: .utility).async { [self] in
@@ -122,7 +148,8 @@ final class LogOutbox: NSObject, ObservableObject, URLSessionDataDelegate {
         r.setValue(GetHelp.playerID ?? "", forHTTPHeaderField: "x-player-id")
         r.setValue(ascii(item.game), forHTTPHeaderField: "x-game")
         r.setValue(ClaudeHelp.deviceLine().components(separatedBy: "\n").first.map(ascii) ?? "", forHTTPHeaderField: "x-device")
-        let task = session.uploadTask(with: r, fromFile: Self.folder.appendingPathComponent(item.file))
+        lock.lock(); let fg = onScreen && MadeiraConfig.flag("MADEIRA_LOG_FG_SESSION"); lock.unlock()
+        let task = (fg ? fgSession : session).uploadTask(with: r, fromFile: Self.folder.appendingPathComponent(item.file))
         task.taskDescription = item.id
         task.resume()
     }
@@ -216,14 +243,68 @@ extension LogOutbox {
     static var autoSend: Bool { enabled && CrashReports.on && GetHelp.key != nil }
 
     /// The same scrubbed zip Get Help sends, queued. title "": the last log with a game in it.
-    static func sendRun(kind: String, title: String, windowsPath: String, done: (@Sendable (URL?) -> Void)? = nil) {
+    /// `runOnly` (log-every-run): this run's log (sure-noise repeats cut, see log-noise-cut) and the end of madeira-log.txt only,
+    /// not the earlier run, so one upload per run carries no copy of another.
+    static func sendRun(kind: String, title: String, windowsPath: String, runOnly: Bool = false, done: (@Sendable (URL?) -> Void)? = nil) {
         let device = ClaudeHelp.deviceLine() + "\nMadeira " + BuildStamp.text
+        let job = BackgroundTime.begin("log-outbox \(kind)")
         DispatchQueue.global(qos: .utility).async {
             let report = GetHelp.report(game: nil, title: title.isEmpty ? nil : title, device: device)
-            let zip = GetHelpUpload.make(title: title, windowsPath: windowsPath, report: report, gameText: nil, device: device)
-            if let zip { shared.enqueue(kind: kind, fileAt: zip, game: title) }
-            DispatchQueue.main.async { done?(zip) }
+            let zip = GetHelpUpload.make(title: title, windowsPath: windowsPath, report: report, gameText: nil, device: device, runOnly: runOnly)
+            if let zip {
+                shared.enqueue(kind: kind, fileAt: zip, game: title)
+                if runOnly { try? FileManager.default.removeItem(at: zip) }   // the outbox keeps its own copy
+            } else {
+                LogStore.shared.log("[log-outbox] \(kind) for \(title.isEmpty ? "the last game" : title): no zip made", level: .error)
+            }
+            DispatchQueue.main.async { done?(zip); BackgroundTime.end(job) }
         }
+    }
+
+    /// (log-every-run) The whole app log of the last Madeira session (madeira-log.prev.txt), scrubbed and zipped,
+    /// once per start. Sessions with no game in them count too.
+    static func sendAppLog(_ log: URL, ended: Date) {
+        guard everyRun else { return }
+        let job = BackgroundTime.begin("log-outbox app-log")
+        DispatchQueue.global(qos: .utility).async {
+            defer { DispatchQueue.main.async { BackgroundTime.end(job) } }
+            let url = LogFiles.shareFolder.appendingPathComponent("app-log-\(UUID().uuidString).zip")
+            var cap = GetHelpUpload.firstLogCap
+            for _ in 0..<6 {
+                try? FileManager.default.removeItem(at: url)
+                do {
+                    let zip = try LogZip(url: url)
+                    try zip.add(name: "device.txt", data: Data((ClaudeHelp.deviceLine() + "\nMadeira " + BuildStamp.text
+                        + "\nsession log ended " + ISO8601DateFormatter().string(from: ended) + "\n").utf8))
+                    // (log-noise-cut) same repeat cut as Get Help (off: env.MADEIRA_UPLOAD_SLIM = 0), last 2 MB whole.
+                    let slim = GetHelpUpload.slimLogs ? LogSlim() : nil
+                    try zip.add(name: "madeira-log.txt", data: GetHelpUpload.scrubbedTail(log, cap: cap, slim: slim,
+                                                                                         keepTail: GetHelpUpload.slimTailBytes))
+                    try zip.finish()
+                } catch {
+                    LogStore.shared.log("[log-outbox] app-log zip failed: \(error)", level: .error)
+                    try? FileManager.default.removeItem(at: url); return
+                }
+                let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? Int.max
+                if size <= maxBody { break }
+                cap /= 2
+            }
+            shared.enqueue(kind: "app-log", fileAt: url, game: "")
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+}
+
+/// (log-every-run) A little time from iOS to finish making a log zip when Madeira leaves the screen.
+enum BackgroundTime {
+    static func begin(_ name: String) -> UIBackgroundTaskIdentifier {
+        guard Thread.isMainThread else { return .invalid }
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { UIApplication.shared.endBackgroundTask(id); id = .invalid }
+        return id
+    }
+    static func end(_ id: UIBackgroundTaskIdentifier) {
+        if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
     }
 }
 

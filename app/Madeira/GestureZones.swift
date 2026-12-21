@@ -99,12 +99,19 @@ final class GestureZoneView: UIView {
         var stickDir = -1
         var thresholdOn = false
         var thresholdOwner = UUID()   // its own pad hold, so it does not replace the stick's
+        /// (look-click-sides) The mouse button of the side this finger landed in, whether it is
+        /// still waiting for the hold, and whether the button is down.
+        var side: ControlAction?
+        var sidePending = false
+        var sidePressed = false
     }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     /// The one finger that drives a stick or look zone; later fingers are ignored.
     private var driver: ObjectIdentifier?
     private var zone = GestureZone()
     private var carryX = 0.0, carryY = 0.0
+    /// (swipe-count) The number the last swipe pressed, 1...countTo.
+    private var countValue = 1
 
     init() {
         super.init(frame: .zero)
@@ -118,6 +125,7 @@ final class GestureZoneView: UIView {
 
     func configure(_ z: GestureZone) {
         if z.kind != zone.kind || z.stick != zone.stick || z.mouseStick != zone.mouseStick || z.thresholdAction != zone.thresholdAction { releaseAll() }
+        if z.countTo != zone.countTo { countValue = 1 }
         zone = z
     }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { releaseAll() } }
@@ -136,6 +144,12 @@ final class GestureZoneView: UIView {
             let key = ObjectIdentifier(t)
             fingers[key] = Finger(origin: p, last: p, began: t.timestamp)
             if zone.kind != .swipe, driver == nil { driver = key }
+            if key == driver, let a = clickSide(p) {
+                fingers[key]?.side = a
+                fingers[key]?.sidePending = true
+                let began = t.timestamp
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.sideHold) { [weak self] in self?.sideHoldFired(key, began) }
+            }
         }
     }
 
@@ -147,7 +161,14 @@ final class GestureZoneView: UIView {
             let p = t.location(in: self)
             switch zone.kind {
             case .stick where key == driver: moveStick(&f, p)
-            case .look where key == driver: look(&f, p)
+            case .look where key == driver:
+                if f.sidePending {
+                    // Held still in a click side: no camera motion until the hold fires or the finger
+                    // moves past the slop (then it is a plain look and no button is pressed).
+                    guard hypot(p.x - f.origin.x, p.y - f.origin.y) > Self.sideSlop else { continue }
+                    f.sidePending = false; f.side = nil
+                }
+                look(&f, p)
             case .swipe: swipe(&f, p)
             default: break
             }
@@ -167,6 +188,10 @@ final class GestureZoneView: UIView {
                hypot(f.last.x - f.origin.x, f.last.y - f.origin.y) < 12, t.timestamp - f.began < 0.3 {
                 pulse(zone.tap)
             }
+            if f.sidePending, tapAllowed, zone.sideTapClicks == true, let a = f.side {
+                pulse(a)
+                LogStore.shared.log("[ctl-look-sides] tap \(a == .mouseLeft ? "left" : "right")")
+            }
             release(f)
             if key == driver { driver = nil; carryX = 0; carryY = 0; stopMouseStick() }
         }
@@ -175,9 +200,41 @@ final class GestureZoneView: UIView {
     private func release(_ f: Finger) {
         if zone.kind == .stick, zone.mouseStick != true {
             if zone.stick.isPad { GamepadInput.shared.touch(owner: f.owner, control: zone.id, value: nil) }
-            if let q = zone.stick.stickKeys { for vk in PadKeyboardMouse.sectorKeys(f.stickDir, q) { winios_post_key(vk, 0) } }
+            if let q = zone.stick.stickKeys { for vk in PadKeyboardMouse.sectorKeys(f.stickDir, q) { SessionInput.key(vk, 0) } }
         }
         if zone.kind == .stick, f.thresholdOn, let a = zone.thresholdAction { holdThreshold(a, f, down: false) }
+        if f.sidePressed, let a = f.side {
+            holdThreshold(a, f, down: false)
+            LogStore.shared.log("[ctl-look-sides] up \(a == .mouseLeft ? "left" : "right")")
+        }
+    }
+
+    // ---- look: click sides (look-click-sides) ----
+    // A finger held still in the left or right part of a Look zone presses that mouse button;
+    // moving it afterwards drags with the button down, and lifting it lets go.
+
+    /// env.MADEIRA_LOOK_CLICK_SIDES = 1: the zone panel offers click sides and the zone honours them. Off by default.
+    static var clickSidesEnabled: Bool { MadeiraConfig.flag("MADEIRA_LOOK_CLICK_SIDES", fallback: false) }
+    /// How long a finger stays still before the button goes down, and how far it may wander meanwhile.
+    static let sideHold = 0.3
+    static let sideSlop: CGFloat = 10
+
+    private func clickSide(_ p: CGPoint) -> ControlAction? {
+        guard zone.kind == .look, Self.clickSidesEnabled, bounds.width > 0 else { return nil }
+        let fx = Double(p.x / bounds.width)
+        if let l = zone.leftClickSide, l > 0, fx <= l { return .mouseLeft }
+        if let r = zone.rightClickSide, r > 0, fx >= 1 - r { return .mouseRight }
+        return nil
+    }
+
+    private func sideHoldFired(_ key: ObjectIdentifier, _ began: TimeInterval) {
+        guard var f = fingers[key], f.began == began, f.sidePending, let a = f.side else { return }
+        f.sidePending = false
+        f.sidePressed = true
+        fingers[key] = f
+        holdThreshold(a, f, down: true)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        LogStore.shared.log("[ctl-look-sides] down \(a == .mouseLeft ? "left" : "right")")
     }
 
     // ---- stick ----
@@ -195,8 +252,8 @@ final class GestureZoneView: UIView {
             let next = PadKeyboardMouse.sector(min(1, x), min(1, y))
             guard next != f.stickDir else { return }
             let old = Set(PadKeyboardMouse.sectorKeys(f.stickDir, q)), new = Set(PadKeyboardMouse.sectorKeys(next, q))
-            for vk in old.subtracting(new) { winios_post_key(vk, 0) }
-            for vk in new.subtracting(old) { winios_post_key(vk, 1) }
+            for vk in old.subtracting(new) { SessionInput.key(vk, 0) }
+            for vk in new.subtracting(old) { SessionInput.key(vk, 1) }
             f.stickDir = next
         }
     }
@@ -228,10 +285,10 @@ final class GestureZoneView: UIView {
             // The zone's id is the control the pad surface allows; the owner is separate from the stick's.
             GamepadInput.shared.touch(owner: f.thresholdOwner, control: zone.id,
                                       value: down ? TouchPadAction.sample(name) : nil)
-        case .key(let vk): winios_post_key(vk, down ? 1 : 0)
-        case .mouseLeft:   winios_pointer(0, 0, MouseTuning.current.swapped(down ? 0x0002 : 0x0004), 0)
-        case .mouseRight:  winios_pointer(0, 0, MouseTuning.current.swapped(down ? 0x0008 : 0x0010), 0)
-        case .mouseMiddle: winios_pointer(0, 0, down ? 0x0020 : 0x0040, 0)
+        case .key(let vk): SessionInput.key(vk, down ? 1 : 0)
+        case .mouseLeft:   SessionInput.pointer(0, 0, MouseTuning.current.swapped(down ? 0x0002 : 0x0004), 0)
+        case .mouseRight:  SessionInput.pointer(0, 0, MouseTuning.current.swapped(down ? 0x0008 : 0x0010), 0)
+        case .mouseMiddle: SessionInput.pointer(0, 0, down ? 0x0020 : 0x0040, 0)
         case .scrollUp, .scrollDown, .keyboardToggle: if down { pulse(a) }
         case .none, .joystickWASD, .joystickArrows: break
         }
@@ -323,8 +380,22 @@ final class GestureZoneView: UIView {
         guard let dir else { return }
         f.swiped = true
         f.origin = p
+        if Self.countEnabled, let to = zone.countTo, to >= 2, zone.directions != .four {
+            // (swipe-count) Right / down is the next number, left / up the one before.
+            let n = min(to, 10)
+            var v = countValue + ((dir == "right" || dir == "down") ? 1 : -1)
+            if v > n { v = zone.countWrap == true ? 1 : n }
+            if v < 1 { v = zone.countWrap == true ? n : 1 }
+            countValue = v
+            pulse(.key(v == 10 ? 0x30 : Int32(0x30 + v)))
+            LogStore.shared.log("[ctl-swipe-count] \(dir) -> \(v)")
+            return
+        }
         pulse(zone.swipe[dir] ?? .none)
     }
+
+    /// env.MADEIRA_SWIPE_COUNT = 1: swipe zones offer and honour "Count 1 to N". Off by default.
+    static var countEnabled: Bool { MadeiraConfig.flag("MADEIRA_SWIPE_COUNT", fallback: false) }
 
     /// A short press: long enough for a game polling at 30 Hz to see it.
     private func pulse(_ action: ControlAction) {
@@ -337,18 +408,18 @@ final class GestureZoneView: UIView {
                 GamepadInput.shared.touch(owner: owner, control: control, value: nil)
             }
         case .key(let vk):
-            winios_post_key(vk, 1)
-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_post_key(vk, 0) }
+            SessionInput.key(vk, 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.key(vk, 0) }
         case .mouseLeft, .mouseRight:
             let tuning = MouseTuning.current
             let down = tuning.swapped(action == .mouseLeft ? 0x0002 : 0x0008), up = tuning.swapped(action == .mouseLeft ? 0x0004 : 0x0010)
-            winios_pointer(0, 0, down, 0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_pointer(0, 0, up, 0) }
+            SessionInput.pointer(0, 0, down, 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.pointer(0, 0, up, 0) }
         case .mouseMiddle:
-            winios_pointer(0, 0, 0x0020, 0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_pointer(0, 0, 0x0040, 0) }
+            SessionInput.pointer(0, 0, 0x0020, 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.pointer(0, 0, 0x0040, 0) }
         case .scrollUp, .scrollDown:
-            winios_pointer(0, 0, 0x0800, action.wheelDelta)
+            SessionInput.pointer(0, 0, 0x0800, action.wheelDelta)
         case .keyboardToggle:
             MetalBackedView.toggleKeyboard()
         case .none, .joystickWASD, .joystickArrows:
@@ -401,6 +472,7 @@ private struct GestureZoneEditBox: View {
                 outline
                     .fill(Color.cyan.opacity(selected ? 0.18 : 0.08))
                     .overlay(outline.stroke(Color.cyan.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                    .overlay(sideParts(g.size))
                     .overlay(Text(caption).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white))
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -447,6 +519,29 @@ private struct GestureZoneEditBox: View {
         guard zone.locked != true, let i = z.index(of: zone.id) else { return }
         if base == nil { base = z.zones[i] }
         if let b = base { apply(b, i) }
+    }
+
+    /// (look-click-sides) The click parts of a Look zone, drawn in the editor.
+    @ViewBuilder private func sideParts(_ size: CGSize) -> some View {
+        if zone.kind == .look, GestureZoneView.clickSidesEnabled {
+            let l = CGFloat(zone.leftClickSide ?? 0), r = CGFloat(zone.rightClickSide ?? 0)
+            ZStack(alignment: .topLeading) {
+                if l > 0 {
+                    Rectangle().fill(Color.orange.opacity(0.22))
+                        .overlay(Text("L").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.9)))
+                        .frame(width: size.width * l, height: size.height)
+                }
+                if r > 0 {
+                    Rectangle().fill(Color.pink.opacity(0.22))
+                        .overlay(Text("R").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.9)))
+                        .frame(width: size.width * r, height: size.height)
+                        .offset(x: size.width * (1 - r))
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .allowsHitTesting(false)
+        }
     }
 
     private var caption: String {
@@ -543,13 +638,16 @@ struct GestureZonePanel: View {
                         .font(.subheadline)
                 }
             case .look:
-                EmptyView()
+                if GestureZoneView.clickSidesEnabled { clickSidesOptions }
             case .swipe:
                 Picker("Directions", selection: binding(\.directions)) {
                     ForEach(SwipeDirections.allCases, id: \.self) { Text($0.title) }
                 }.pickerStyle(.segmented)
-                ForEach(directionsShown, id: \.self) { d in
-                    row(d.capitalized, menu(swipeBinding(d), Self.pressChoices))
+                if GestureZoneView.countEnabled, zone.directions != .four { countOptions }
+                if !(GestureZoneView.countEnabled && zone.countTo != nil && zone.directions != .four) {
+                    ForEach(directionsShown, id: \.self) { d in
+                        row(d.capitalized, menu(swipeBinding(d), Self.pressChoices))
+                    }
                 }
                 row("Tap", menu(binding(\.tap), Self.pressChoices))
             }
@@ -571,6 +669,59 @@ struct GestureZonePanel: View {
         // dismissal area leaves the panel's column out (GestureZonePanel.column).
         .contentShape(Rectangle())
         .position(x: panelX, y: screen.height / 2)
+    }
+
+    // (look-click-sides) Hold a side of a Look zone to press a mouse button, then drag.
+    @ViewBuilder private var clickSidesOptions: some View {
+        Toggle("Hold sides to click", isOn: Binding(
+            get: { (zone.leftClickSide ?? 0) > 0 || (zone.rightClickSide ?? 0) > 0 },
+            set: { on in
+                guard let i else { return }
+                z.zones[i].leftClickSide = on ? 0.3 : nil
+                z.zones[i].rightClickSide = on ? 0.3 : nil
+                if !on { z.zones[i].sideTapClicks = nil }
+            }))
+            .font(.subheadline)
+        if (zone.leftClickSide ?? 0) > 0 || (zone.rightClickSide ?? 0) > 0 {
+            hint("Hold a finger still in the left part for a left click or the right part for a right click, then slide to drag with it held. Anywhere else, or sliding straight away, just looks.")
+            HStack {
+                Text("Left click part").font(.subheadline)
+                Slider(value: Binding(get: { zone.leftClickSide ?? 0 },
+                                      set: { v in if let i { z.zones[i].leftClickSide = v < 0.02 ? nil : v } }), in: 0...0.5)
+                percent(zone.leftClickSide ?? 0)
+            }
+            HStack {
+                Text("Right click part").font(.subheadline)
+                Slider(value: Binding(get: { zone.rightClickSide ?? 0 },
+                                      set: { v in if let i { z.zones[i].rightClickSide = v < 0.02 ? nil : v } }), in: 0...0.5)
+                percent(zone.rightClickSide ?? 0)
+            }
+            Toggle("Quick tap clicks too", isOn: Binding(get: { zone.sideTapClicks ?? false },
+                                                         set: { v in if let i { z.zones[i].sideTapClicks = v ? true : nil } }))
+                .font(.subheadline)
+        }
+    }
+
+    // (swipe-count) Swipes step a number key 1...N back and forth (hotbar).
+    @ViewBuilder private var countOptions: some View {
+        row("Count numbers", Menu {
+            Button("Off") { if let i { z.zones[i].countTo = nil; z.zones[i].countWrap = nil } }
+            ForEach(2...10, id: \.self) { n in
+                Button("1 to \(n == 10 ? "0 (10 keys)" : String(n))") { if let i { z.zones[i].countTo = n } }
+            }
+        } label: {
+            Text(zone.countTo.map { "1 to \($0 == 10 ? "0" : String($0))" } ?? "Off").font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().fill(.white.opacity(0.15)))
+        })
+        if zone.countTo != nil {
+            hint(zone.directions == .horizontal
+                 ? "Swipe right for the next number key, left for the one before, like scrolling a hotbar."
+                 : "Swipe down for the next number key, up for the one before, like scrolling a hotbar.")
+            Toggle("Wrap around", isOn: Binding(get: { zone.countWrap ?? false },
+                                                set: { v in if let i { z.zones[i].countWrap = v ? true : nil } }))
+                .font(.subheadline)
+        }
     }
 
     /// The side of the screen the zone covers less of.

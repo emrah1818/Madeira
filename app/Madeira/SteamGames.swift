@@ -543,7 +543,7 @@ struct SteamGamesSection: View {
     /// come first and the Steam section (sign-in, Not installed) follows.
     @MainActor static var hasInstalled: Bool {
         let library = SteamOwnedLibrary.enabled, account = SteamOwnedLibrary.shared
-        let owned = library ? account.owned : []
+        let owned = library ? account.listed : []
         let items = SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: owned, search: "")
         let groups = SteamGamesRules.groups(items, downloading: Set(account.downloads.keys))
         return !groups.installed.isEmpty || !groups.downloading.isEmpty
@@ -551,7 +551,7 @@ struct SteamGamesSection: View {
 
     @MainActor static var shown: Bool {
         let library = SteamOwnedLibrary.enabled, account = SteamOwnedLibrary.shared
-        let owned = library ? account.owned : []
+        let owned = library ? account.listed : []
         let total = SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: owned, search: "").count
         return SteamGamesRules.showsSection(dock: MadeiraDock.enabled, library: library,
                                             signedIn: library && account.signedIn, count: total)
@@ -594,7 +594,7 @@ struct SteamGamesSection: View {
     }
 
     var body: some View {
-        let owned = libraryEnabled ? steam.owned : []
+        let owned = libraryEnabled ? steam.listed : []
         let signedIn = libraryEnabled && steam.signedIn
         let items = SteamGamesRules.items(installed: model.games, owned: owned, search: search)
         let groups = SteamGamesRules.groups(items, downloading: Set(steam.downloads.keys))
@@ -1443,7 +1443,7 @@ struct SteamGameSheet: View {
     }
 
     var body: some View {
-        let owned = SteamOwnedLibrary.enabled ? steam.owned : []
+        let owned = SteamOwnedLibrary.enabled ? steam.listed : []
         let item = SteamGamesRules.items(installed: games.games, owned: owned, search: "").first { $0.id == appID }
         NavigationStack {
             Form {

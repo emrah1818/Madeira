@@ -914,7 +914,7 @@ enum NewLookStore: String, CaseIterable, Identifiable {
     /// How many games the account has (its library as last loaded).
     @MainActor var owned: Int {
         switch self {
-        case .steam: return SteamOwnedLibrary.enabled ? SteamOwnedLibrary.shared.owned.count : 0
+        case .steam: return SteamOwnedLibrary.enabled ? SteamOwnedLibrary.shared.listed.count : 0
         case .epic: return EpicLibrary.shared.owned.count
         case .gog: return GOGLibrary.shared.owned.count
         case .itch: return ItchLibrary.shared.owned.count
@@ -1919,7 +1919,7 @@ struct LookArtButtonStyle: ViewModifier {
         guard !query.isEmpty else { return [] }
         var found: [StoreGame] = []
         if NewLookStore.steam.enabled, SteamOwnedLibrary.enabled, SteamOwnedLibrary.shared.signedIn {
-            for item in SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: SteamOwnedLibrary.shared.owned, search: query)
+            for item in SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: SteamOwnedLibrary.shared.listed, search: query)
             where item.installed == nil && item.owned != nil && SteamOwnedLibrary.shared.downloads[item.id] == nil {
                 found.append(.init(store: .steam, key: String(item.id), title: item.name))
             }
@@ -2798,7 +2798,7 @@ final class NewLookBackWatch: UIGestureRecognizer {
         }
         if NewLookStore.steam.enabled {
             let account = SteamOwnedLibrary.shared
-            let owned = SteamOwnedLibrary.enabled && account.signedIn ? account.owned : []
+            let owned = SteamOwnedLibrary.enabled && account.signedIn ? account.listed : []
             for item in SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: owned, search: "") where !seen.contains("steam:\(item.id)") {
                 let last = account.playtime[item.id].flatMap { $0.lastPlayed > 0 ? Date(timeIntervalSince1970: TimeInterval($0.lastPlayed)) : nil }
                 rows.append(Row(id: "steam:\(item.id)", store: .steam, key: String(item.id), title: item.name,

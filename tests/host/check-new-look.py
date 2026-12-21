@@ -352,7 +352,7 @@ check(look.count('.padItem(id, cornerRadius: 12, inset: -6') >= 1 and library.co
 check('content.glassEffect(.regular, in: Capsule())' in look and 'accessibilityReduceTransparency' in look
       and '.listStyle(.insetGrouped)' in look and '.listStyle(.insetGrouped)' in library,
       "glass only on what floats (the controller's hints; the bars are Apple's own); the pages are Apple's grouped lists")
-check('("Games", [.displayGraphics, .memory, .pointer, .runtimes])' in pages and 'static let newLookGroups' not in pages,
+check('("Games", [.displayGraphics, .memory, .pointer, .controllers, .runtimes])' in pages and 'static let newLookGroups' not in pages,
       'Settings: short groups, games first (one list of groups, no second copy)')
 check('Section {\n                    nowRow(now)' in look.replace('\r', '') or 'nowRow(now)' in look, 'Downloads: the running one first, under Now')
 check('static func steps(_ row: NewLookDownloads.Row) -> [NewLookStep]' in look and 'NewLookStepTile(step: $0, plain: true)' in look

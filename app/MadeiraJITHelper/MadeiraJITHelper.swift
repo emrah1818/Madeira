@@ -7,9 +7,6 @@
 
 import Foundation
 import os
-// libmadeira_rppairing.a (the WireGuard loopback) uses both; importing them links them.
-import Security
-import SystemConfiguration
 #if !targetEnvironment(simulator)
 import StikJIT
 #endif
@@ -47,25 +44,6 @@ private enum StikJIT {
 }
 #endif
 
-// build/rppairing-ios/src/loopback.rs, linked from libmadeira_rppairing.a.
-@_silgen_name("madeira_wg_loopback_start_to")
-private func madeira_wg_loopback_start_to(_ bind: UnsafePointer<CChar>?, _ peer: UnsafePointer<CChar>?) -> Int32
-@_silgen_name("madeira_wg_loopback_stop")
-private func madeira_wg_loopback_stop() -> Int32
-
-/// The WireGuard app's Loopback profile, answered from this process while a request
-/// that Madeira handed it to runs (MadeiraJITRequest.wgPeer): the debugger stops
-/// Madeira's own threads, its responder among them.
-private enum HelperWireGuardLoopback {
-    static func begin(peer: String?) -> Bool {
-        guard let peer else { return false }
-        let result = madeira_wg_loopback_start_to("127.0.0.1:51820", peer.isEmpty ? nil : peer)
-        NSLog("[MadeiraJIT] WireGuard loopback in the helper: %d (peer %@)", result, peer)
-        return result == 0
-    }
-    static func end() { _ = madeira_wg_loopback_stop() }
-}
-
 private enum MadeiraJITWork {
     /// One request at a time, as the XPC handler ran them before.
     static let queue = DispatchQueue(label: "com.willfaust.madeora.jit-helper")
@@ -91,10 +69,6 @@ private enum MadeiraJITWork {
         let root = manager.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("StikJIT", isDirectory: true)
         let paths = DDIPaths.default(in: root)
-        #if !targetEnvironment(simulator)
-        let answering = HelperWireGuardLoopback.begin(peer: request.wgPeer)
-        defer { if answering { HelperWireGuardLoopback.end() } }
-        #endif
 
         do {
             try manager.createDirectory(at: root, withIntermediateDirectories: true)

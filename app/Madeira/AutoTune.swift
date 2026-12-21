@@ -72,11 +72,20 @@ enum AutoTune {
         if let data = try? JSONEncoder().encode(s) { try? data.write(to: url, options: .atomic) }
     }
 
+    /// (auto-fix-log-rules, Cameron Dec 18) Get Help's log rules (fixbook/log-rules.json, copied into this build) join
+    /// the built-in table, after it. A rule whose fix is device-proven ("proof": "fix") may be applied by itself
+    /// (auto-fix-self); every other one only by the Fix this game tap. env.MADEIRA_AUTO_FIX_LOG_RULES = 0: built-in rules only.
+    static let logRulesOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_LOG_RULES", fallback: true)
+
     /// The table, once; refused rules are logged.
     static let rules: [AutoTuneCore.Rule] = {
         let loaded = AutoTuneCore.builtIn
         for why in loaded.refused { LogStore.shared.log("[auto-tune] rule left out: \(why)", level: .error) }
-        return loaded.rules
+        guard enabled, logRulesOn else { return loaded.rules }
+        let logRules = AutoTuneCore.logRules(from: Data(AutoTuneCore.logRulesJSON.utf8), taken: Set(loaded.rules.map(\.id)))
+        for why in logRules.refused { LogStore.shared.log("[auto-fix] log rule left out: \(why)") }
+        LogStore.shared.log("[auto-fix] \(logRules.rules.count) Get Help log rules loaded (\(logRules.rules.filter(\.tapOnly).count) only by the Fix this game tap)")
+        return loaded.rules + logRules.rules
     }()
 
     // MARK: Hooks (LogTrail)
@@ -136,7 +145,12 @@ enum AutoTune {
                               runProcess: Date?) {
         let rules = Self.rules
         queue.async {
-            let scan = AutoTuneCore.scan(fileAt: url, from: offset, rules: rules)
+            // (auto-fix-log-rules) Get Help's reports start with "Game in this report: <name>" and some log rules look for it.
+            let scan: AutoTuneCore.Scan? = {
+                var s = AutoTuneCore.scan(fileAt: url, from: offset, rules: rules)
+                s?.feed("Game in this report: \(title)")
+                return s
+            }()
             DispatchQueue.main.async {
                 var s = state(windowsPath)
                 let record = GetHelp.record(windowsPath)
@@ -180,13 +194,13 @@ enum AutoTune {
                     if busy {
                         LogStore.shared.log("[auto-tune] \(title): Get Help is checking a fix of its own; no offer")
                     } else if let rule = AutoTuneCore.pick(rules, scan: scan, ending: ending, build: BuildStamp.text, config: config,
-                                                           getHelpKeys: helpKeys, tried: Set(s.tried)),
+                                                           getHelpKeys: helpKeys, tried: Set(s.tried), title: title),
                               needTwice, s.seen != rule.id, s.offer != rule.id {
                         // (auto-fix) First time this run fits the rule: remember it, offer only if the next failed run fits it too.
                         s.seen = rule.id
                         LogStore.shared.log("[auto-fix] \(title): \(rule.id) fits this run; waiting for a second run that fails the same way")
                     } else if let rule = AutoTuneCore.pick(rules, scan: scan, ending: ending, build: BuildStamp.text, config: config,
-                                                           getHelpKeys: helpKeys, tried: Set(s.tried)) {
+                                                           getHelpKeys: helpKeys, tried: Set(s.tried), title: title) {
                         s.seen = nil
                         s.offer = rule.id; s.offerAt = Date()
                         LogStore.shared.log("[auto-tune] offer ready for \(title): \(rule.id) (\(rule.reason)) would add "
@@ -196,7 +210,11 @@ enum AutoTune {
                         // and the run after judges it. env.MADEIRA_AUTO_FIX_SELF = 0, or the game's own switch on its
                         // Fixes page, keeps the old way (the player taps Fix this game).
                         // At most selfTries fixes that did not stay per game; after that only the Fix this game tap applies one.
-                        if selfApplies(windowsPath), s.tried.count < selfTries {
+                        // (auto-fix-log-rules) Only a rule whose fix is proven; any other waits for the tap.
+                        if rule.tapOnly {
+                            LogStore.shared.log("[auto-fix] \(title): \(rule.id) is not device-proven; only the Fix this game tap applies it")
+                        }
+                        if selfApplies(windowsPath), s.tried.count < selfTries, !rule.tapOnly {
                             save(s, windowsPath)
                             if tryNextStart(windowsPath: windowsPath, title: title) {
                                 s = state(windowsPath)

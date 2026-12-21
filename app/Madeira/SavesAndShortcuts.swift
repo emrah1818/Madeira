@@ -425,14 +425,14 @@ enum IPadTestHooks {
             let codes = w[1].split(separator: "+").map { vk(String($0)) }
             guard !codes.isEmpty, !codes.contains(where: { $0 == nil }) else { return "unknown key" }
             let keys = codes.compactMap { $0 }
-            for k in keys { winios_post_key(k, 1) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { for k in keys.reversed() { winios_post_key(k, 0) } }
+            for k in keys { SessionInput.key(k, 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { for k in keys.reversed() { SessionInput.key(k, 0) } }
             return "done"
         case "tap":
             let xy = (w.count == 2 ? w[1] : "").split(separator: ",").compactMap { Int32($0) }
             guard xy.count == 2, model.current != nil else { return "needs a running game: tap <x>,<y>" }
-            winios_post_touch_down(xy[0], xy[1])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { winios_post_touch_up(xy[0], xy[1]) }
+            SessionInput.touchDown(xy[0], xy[1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { SessionInput.touchUp(xy[0], xy[1]) }
             return "done"
         default:
             return editConfig(line)

@@ -1097,6 +1097,13 @@ enum DockInstallers {
     nonisolated static var bundleHasMsiexec: Bool {
         ["aarch64-windows", "arm64ec-windows", "i386-windows"].contains { bundled($0 + "/msiexec.exe") }
     }
+    /// msiexec64-bundle (build 213): a 64-bit Windows Installer package starts a 64-bit msiexec.exe for its custom actions.
+    /// True when an ARM64EC or ARM64 msiexec.exe is in the bundle's main folders, or in the extras folder where
+    /// env.MADEIRA_MSIEXEC64 = 1 shows it. `bundleHasMsiexec` above is true for the 32-bit one alone.
+    nonisolated static var bundleHasMsiexec64: Bool {
+        ["aarch64-windows", "arm64ec-windows"].contains { bundled($0 + "/msiexec.exe") }
+            || (MadeiraConfig.flag("MADEIRA_MSIEXEC64", fallback: false) && bundled("arm64ec-windows/extra-modules/arm64ec-windows/msiexec.exe"))
+    }
     nonisolated private static func bundled(_ relative: String) -> Bool {
         guard let root = Bundle.main.resourceURL else { return false }
         return FileManager.default.fileExists(atPath: root.appendingPathComponent(relative).path)

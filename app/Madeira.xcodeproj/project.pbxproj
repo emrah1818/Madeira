@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A100F006 /* LinuxSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F006 /* LinuxSwap.swift */; };
+		A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F0F1 /* LinuxRuntimeInstaller.swift */; };
+		A100F005 /* LinuxLaunchProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F005 /* LinuxLaunchProgress.swift */; };
+		A100F004 /* SessionInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F004 /* SessionInput.swift */; };
+		A100F003 /* ObeliskLinuxDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F003 /* ObeliskLinuxDisplay.swift */; };
+		A100F001 /* ObeliskLinux.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F001 /* ObeliskLinux.swift */; };
 		A1000E07 /* EpicCloudSaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E07 /* EpicCloudSaves.swift */; };
 		A1000E06 /* EpicCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E06 /* EpicCloud.swift */; };
 		A1000520 /* MadeiraDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000520 /* MadeiraDock.swift */; };
@@ -21,14 +27,14 @@
 		A1007B03 /* SwiftItch/ItchArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B03 /* ItchArchive.swift */; };
 		A1007B30 /* SwiftItch/itch_7z.c in Sources */ = {isa = PBXBuildFile; fileRef = A2007B30 /* itch_7z.c */; };
 		A1007B04 /* ItchLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B04 /* ItchLibrary.swift */; };
+		A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F01 /* GameJoltAPI.swift */; };
+		A1009F02 /* GameJoltLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F02 /* GameJoltLibrary.swift */; };
 		A1007B05 /* ItchGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B05 /* ItchGames.swift */; };
 		A1BA7701 /* BattleNet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2BA7701 /* BattleNet.swift */; };
 		A1006A01 /* GOGLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A01 /* GOGLibrary.swift */; };
 		A1006A02 /* GOGGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A02 /* GOGGames.swift */; };
 		A1006A03 /* SwiftGOG/GOGAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A03 /* GOGAPI.swift */; };
 		A1006A04 /* SwiftGOG/GOGDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A04 /* GOGDownloader.swift */; };
-		A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F01 /* GameJoltAPI.swift */; };
-		A1009F02 /* GameJoltLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F02 /* GameJoltLibrary.swift */; };
 		A1006A05 /* SwiftGOG/GOGSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A05 /* GOGSetup.swift */; };
 		A1006A0B /* SwiftGOG/GOGInstallScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A0B /* GOGInstallScript.swift */; };
 		A1006A06 /* SwiftGOG/GOGGalaxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A06 /* GOGGalaxy.swift */; };
@@ -54,6 +60,7 @@
 		A1000920 /* ExternalDrives.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000920 /* ExternalDrives.swift */; };
 		A1000921 /* ExternalStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000921 /* ExternalStorage.swift */; };
 		A1000710 /* SavesAndShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000710 /* SavesAndShortcuts.swift */; };
+		A2000FB1000000000000212A /* LibraryKeyBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000FB1000000000000212A /* LibraryKeyBar.swift */; };
 		A1000711 /* WineMono.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000711 /* WineMono.swift */; };
 		A1007D03 /* WineGecko.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007D03 /* WineGecko.swift */; };
 		A1000E01 /* EpicLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E01 /* EpicLibrary.swift */; };
@@ -65,6 +72,7 @@
 		A1000712 /* VCRedist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000712 /* VCRedist.swift */; };
 		A1000713 /* CabinetReader.c in Sources */ = {isa = PBXBuildFile; fileRef = A2000713 /* CabinetReader.c */; };
 		A10007A1 /* SettingsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20007A1 /* SettingsPages.swift */; };
+		A1009C8B /* ControllersSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009C8B /* ControllersSettings.swift */; };
 		A1000602 /* SteamDownloadBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000602 /* SteamDownloadBackground.swift */; };
 		A1F00C0A /* DesktopKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F00C0A /* DesktopKeys.swift */; };
 		A1008B01 /* BackgroundRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2008B01 /* BackgroundRun.swift */; };
@@ -73,6 +81,7 @@
 		A1DN0001 /* DualNetworkDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2DN0001 /* DualNetworkDownload.swift */; };
 		A1GP0001 /* GraphicsPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2GP0001 /* GraphicsPresets.swift */; };
 		A1TD0001 /* TestDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2TD0001 /* TestDefaults.swift */; };
+		A1FT0001 /* GameFixToggles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FT0001 /* GameFixToggles.swift */; };
 		A100060A /* SwiftSteam/Content/DepotDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200060A /* DepotDownloader.swift */; };
 		A1000B01 /* SwiftSteam/Content/SteamDownloadRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000B01 /* SteamDownloadRegion.swift */; };
 		A1000660 /* SwiftSteam/Content/SteamLANPeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000660 /* SteamLANPeer.swift */; };
@@ -209,6 +218,7 @@
 		A100D502 /* ModsArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200D502 /* ModsArchive.swift */; };
 		A100D503 /* ModsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200D503 /* ModsView.swift */; };
 		A1009C01 /* GameSetupShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009C01 /* GameSetupShare.swift */; };
+		A1009C7A /* LayoutShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009C7A /* LayoutShare.swift */; };
 		A1009C04 /* SteamAchievements.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009C04 /* SteamAchievements.swift */; };
 		A100CA04 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200CA04 /* LogsView.swift */; };
 		A100CA01 /* ClaudeHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200CA01 /* ClaudeHelp.swift */; };
@@ -330,6 +340,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A200F006 /* LinuxSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxSwap.swift; sourceTree = "<group>"; };
+		A200F0F1 /* LinuxRuntimeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxRuntimeInstaller.swift; sourceTree = "<group>"; };
+		A200F005 /* LinuxLaunchProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxLaunchProgress.swift; sourceTree = "<group>"; };
+		A200F004 /* SessionInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionInput.swift; sourceTree = "<group>"; };
+		A200F003 /* ObeliskLinuxDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinuxDisplay.swift; sourceTree = "<group>"; };
+		A200F001 /* ObeliskLinux.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinux.swift; sourceTree = "<group>"; };
 		A2000E07 /* EpicCloudSaves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftEpic/EpicCloudSaves.swift"; sourceTree = "<group>"; };
 		A2000E06 /* EpicCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EpicCloud.swift"; sourceTree = "<group>"; };
 		A2000520 /* MadeiraDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MadeiraDock.swift"; sourceTree = "<group>"; };
@@ -345,6 +361,8 @@
 		A2007B30 /* itch_7z.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "SwiftItch/itch_7z.c"; sourceTree = "<group>"; };
 		A2007B31 /* itch_7z.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SwiftItch/itch_7z.h"; sourceTree = "<group>"; };
 		A2007B04 /* ItchLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchLibrary.swift"; sourceTree = "<group>"; };
+		A2009F01 /* GameJoltAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGameJolt/GameJoltAPI.swift"; sourceTree = "<group>"; };
+		A2009F02 /* GameJoltLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameJoltLibrary.swift"; sourceTree = "<group>"; };
 		A2007B05 /* ItchGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchGames.swift"; sourceTree = "<group>"; };
 		A2BA7701 /* BattleNet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BattleNet.swift"; sourceTree = "<group>"; };
 		A2006A01 /* GOGLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GOGLibrary.swift"; sourceTree = "<group>"; };
@@ -357,8 +375,6 @@
 		A2006A07 /* GalaxyWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyWire.swift"; sourceTree = "<group>"; };
 		A2006A08 /* GalaxyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyService.swift"; sourceTree = "<group>"; };
 		A2006A09 /* GalaxyListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyListener.swift"; sourceTree = "<group>"; };
-		A2009F01 /* GameJoltAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGameJolt/GameJoltAPI.swift"; sourceTree = "<group>"; };
-		A2009F02 /* GameJoltLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameJoltLibrary.swift"; sourceTree = "<group>"; };
 		A2006A0A /* GalaxySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxySupport.swift"; sourceTree = "<group>"; };
 		A2006B01 /* EALibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EALibrary.swift"; sourceTree = "<group>"; };
 		A2006B02 /* EAGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EAGames.swift"; sourceTree = "<group>"; };
@@ -378,6 +394,7 @@
 		A2000920 /* ExternalDrives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExternalDrives.swift"; sourceTree = "<group>"; };
 		A2000921 /* ExternalStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExternalStorage.swift"; sourceTree = "<group>"; };
 		A2000710 /* SavesAndShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SavesAndShortcuts.swift"; sourceTree = "<group>"; };
+		A1000FB1000000000000212A /* LibraryKeyBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryKeyBar.swift"; sourceTree = "<group>"; };
 		A2000711 /* WineMono.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WineMono.swift"; sourceTree = "<group>"; };
 		A2007D03 /* WineGecko.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WineGecko.swift"; sourceTree = "<group>"; };
 		A2000E01 /* EpicLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EpicLibrary.swift"; sourceTree = "<group>"; };
@@ -390,6 +407,7 @@
 		A2000713 /* CabinetReader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = CabinetReader.c; sourceTree = "<group>"; };
 		A2000714 /* CabinetReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CabinetReader.h; sourceTree = "<group>"; };
 		A20007A1 /* SettingsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsPages.swift"; sourceTree = "<group>"; };
+		A2009C8B /* ControllersSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControllersSettings.swift; sourceTree = "<group>"; };
 		A2000602 /* SteamDownloadBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SteamDownloadBackground.swift"; sourceTree = "<group>"; };
 		A2F00C0A /* DesktopKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopKeys.swift; sourceTree = "<group>"; };
 		A2008B01 /* BackgroundRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRun.swift; sourceTree = "<group>"; };
@@ -398,6 +416,7 @@
 		A2DN0001 /* DualNetworkDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/DualNetworkDownload.swift"; sourceTree = "<group>"; };
 		A2GP0001 /* GraphicsPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GraphicsPresets.swift"; sourceTree = "<group>"; };
 		A2TD0001 /* TestDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TestDefaults.swift"; sourceTree = "<group>"; };
+		A2FT0001 /* GameFixToggles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameFixToggles.swift"; sourceTree = "<group>"; };
 		A200060A /* DepotDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/DepotDownloader.swift"; sourceTree = "<group>"; };
 		A2000B01 /* SteamDownloadRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/SteamDownloadRegion.swift"; sourceTree = "<group>"; };
 		A2000660 /* SteamLANPeer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/SteamLANPeer.swift"; sourceTree = "<group>"; };
@@ -550,6 +569,7 @@
 		A200D502 /* ModsArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsArchive.swift; sourceTree = "<group>"; };
 		A200D503 /* ModsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsView.swift; sourceTree = "<group>"; };
 		A2009C01 /* GameSetupShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSetupShare.swift; sourceTree = "<group>"; };
+		A2009C7A /* LayoutShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutShare.swift; sourceTree = "<group>"; };
 		A2009C04 /* SteamAchievements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SteamAchievements.swift; sourceTree = "<group>"; };
 		A200CA04 /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
 		A200CA01 /* ClaudeHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeHelp.swift; sourceTree = "<group>"; };
@@ -749,6 +769,7 @@
 				A2000920 /* ExternalDrives.swift */,
 				A2000921 /* ExternalStorage.swift */,
 				A2000710 /* SavesAndShortcuts.swift */,
+				A1000FB1000000000000212A /* LibraryKeyBar.swift */,
 				A2000711 /* WineMono.swift */,
 				A2007D03 /* WineGecko.swift */,
 				A2000E01 /* EpicLibrary.swift */,
@@ -763,6 +784,13 @@
 				A2000713 /* CabinetReader.c */,
 				A2000714 /* CabinetReader.h */,
 				A20007A1 /* SettingsPages.swift */,
+				A2009C8B /* ControllersSettings.swift */,
+				A200F001 /* ObeliskLinux.swift */,
+				A200F006 /* LinuxSwap.swift */,
+				A200F0F1 /* LinuxRuntimeInstaller.swift */,
+				A200F005 /* LinuxLaunchProgress.swift */,
+				A200F004 /* SessionInput.swift */,
+				A200F003 /* ObeliskLinuxDisplay.swift */,
 				A2000602 /* SteamDownloadBackground.swift */,
 				A2F00C0A /* DesktopKeys.swift */,
 				A2008B01 /* BackgroundRun.swift */,
@@ -771,6 +799,7 @@
 				A2DN0001 /* DualNetworkDownload.swift */,
 				A2GP0001 /* GraphicsPresets.swift */,
 				A2TD0001 /* TestDefaults.swift */,
+				A2FT0001 /* GameFixToggles.swift */,
 				A200060A /* DepotDownloader.swift */,
 				A2000660 /* SteamLANPeer.swift */,
 				A2000B01 /* SteamDownloadRegion.swift */,
@@ -836,6 +865,7 @@
 				A200D502 /* ModsArchive.swift */,
 				A200D503 /* ModsView.swift */,
 				A2009C01 /* GameSetupShare.swift */,
+				A2009C7A /* LayoutShare.swift */,
 				A2009C04 /* SteamAchievements.swift */,
 				A200CA04 /* LogsView.swift */,
 				A200CA01 /* ClaudeHelp.swift */,
@@ -1049,6 +1079,7 @@
 				A3000001 /* Frameworks */,
 				A3000003 /* Resources */,
 				A30000E2 /* Bundle Wine Mono */,
+				A300F001 /* Bundle optional Obelisk core */,
 				B3000003 /* Embed JIT Helper */,
 				B3000007 /* Embed StikJIT */,
 				A30000D1 /* Sign bundled dylibs */,
@@ -1172,6 +1203,19 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A300F001 /* Bundle optional Obelisk core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			outputPaths = ();
+			name = "Bundle optional Obelisk core";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nbash \"$SRCROOT/../tools/obelisk/bundle-core.sh\"\n";
+		};
+
 		A30000D1 /* Sign bundled dylibs */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1269,6 +1313,7 @@
 				A1000920 /* ExternalDrives.swift in Sources */,
 				A1000921 /* ExternalStorage.swift in Sources */,
 				A1000710 /* SavesAndShortcuts.swift in Sources */,
+				A2000FB1000000000000212A /* LibraryKeyBar.swift in Sources */,
 				A1000711 /* WineMono.swift in Sources */,
 				A1007D03 /* WineGecko.swift in Sources */,
 				A1000E01 /* EpicLibrary.swift in Sources */,
@@ -1282,6 +1327,13 @@
 				A1000712 /* VCRedist.swift in Sources */,
 				A1000713 /* CabinetReader.c in Sources */,
 				A10007A1 /* SettingsPages.swift in Sources */,
+				A1009C8B /* ControllersSettings.swift in Sources */,
+				A100F001 /* ObeliskLinux.swift in Sources */,
+				A100F006 /* LinuxSwap.swift in Sources */,
+				A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */,
+				A100F005 /* LinuxLaunchProgress.swift in Sources */,
+				A100F004 /* SessionInput.swift in Sources */,
+				A100F003 /* ObeliskLinuxDisplay.swift in Sources */,
 				A1000602 /* SteamDownloadBackground.swift in Sources */,
 				A1F00C0A /* DesktopKeys.swift in Sources */,
 				A1008B01 /* BackgroundRun.swift in Sources */,
@@ -1290,6 +1342,7 @@
 				A1DN0001 /* DualNetworkDownload.swift in Sources */,
 				A1GP0001 /* GraphicsPresets.swift in Sources */,
 				A1TD0001 /* TestDefaults.swift in Sources */,
+				A1FT0001 /* GameFixToggles.swift in Sources */,
 				A100060A /* SwiftSteam/Content/DepotDownloader.swift in Sources */,
 				A1000660 /* SwiftSteam/Content/SteamLANPeer.swift in Sources */,
 				A1000B01 /* SwiftSteam/Content/SteamDownloadRegion.swift in Sources */,
@@ -1351,6 +1404,7 @@
 				A100D502 /* ModsArchive.swift in Sources */,
 				A100D503 /* ModsView.swift in Sources */,
 				A1009C01 /* GameSetupShare.swift in Sources */,
+				A1009C7A /* LayoutShare.swift in Sources */,
 				A1009C04 /* SteamAchievements.swift in Sources */,
 				A100CA04 /* LogsView.swift in Sources */,
 				A100CA01 /* ClaudeHelp.swift in Sources */,
@@ -1532,6 +1586,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 201;
+				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1583,6 +1638,7 @@
 				CODE_SIGN_ENTITLEMENTS = Madeira/Madeira.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 201;
+				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1632,6 +1688,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 201;
+				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MadeiraJITHelper/Info.plist;
@@ -1645,9 +1702,6 @@
 					"$(inherited)",
 					"-framework",
 					StikJIT,
-					"$(SRCROOT)/Madeira/libmadeira_rppairing.a",
-					"-framework",
-					SystemConfiguration,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).JITHelper";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1665,6 +1719,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 201;
+				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MadeiraJITHelper/Info.plist;
@@ -1678,9 +1733,6 @@
 					"$(inherited)",
 					"-framework",
 					StikJIT,
-					"$(SRCROOT)/Madeira/libmadeira_rppairing.a",
-					"-framework",
-					SystemConfiguration,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).JITHelper";
 				PRODUCT_NAME = "$(TARGET_NAME)";

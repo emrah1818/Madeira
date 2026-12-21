@@ -34,9 +34,9 @@ def check(ok, label):
 
 
 check(project.count('DesktopKeys.swift') >= 4, 'DesktopKeys.swift is in the project')
-check('winios_post_key(postedKey(vk), 0)' in hw and 'winios_post_key(postedKey(vk), 1)' in hw
-      and 'winios_post_key(postedKey(command), 1)' in hw, 'held and combined Command go through the one mapping')
-check('winios_post_key(vk, 1); winios_post_key(vk, 0)' in hw, 'a lone tap of Command still posts the Windows key')
+check('SessionInput.key(postedKey(vk), 0)' in hw and 'SessionInput.key(postedKey(vk), 1)' in hw
+      and 'SessionInput.key(postedKey(command), 1)' in hw, 'held and combined Command go through the one mapping')
+check('SessionInput.key(vk, 1); SessionInput.key(vk, 0)' in hw, 'a lone tap of Command still posts the Windows key')
 check('InputSettings.shared.commandIsControl && LibraryModel.shared.activeEntry?.desktop == true' in hw, 'only on the Desktop entry')
 check('@Published var commandIsControl = false' in content and '"commandIsControl": commandIsControl' in content
       and 'j["commandIsControl"] as? Bool ?? false' in content, 'the setting is saved and off by default')
@@ -68,8 +68,10 @@ if compiler:
     with tempfile.TemporaryDirectory(prefix='madeira-keys-') as d:
         t = Path(d)
         (t / 'DesktopKeys.swift').write_text(keys)
+        # (build 212) the key bar's switch lives in the app; the fixture stands in for it, switched on
+        (t / 'MadeiraConfig.swift').write_text('enum MadeiraConfig { static func flag(_ n: String, fallback: Bool = true) -> Bool { true } }\n')
         (t / 'main.swift').write_text(main)
-        subprocess.run([compiler, str(t / 'DesktopKeys.swift'), str(t / 'main.swift'), '-o', str(t / 'dk')], check=True)
+        subprocess.run([compiler, str(t / 'DesktopKeys.swift'), str(t / 'MadeiraConfig.swift'), str(t / 'main.swift'), '-o', str(t / 'dk')], check=True)
         check(subprocess.run([str(t / 'dk')]).returncode == 0, 'Swift fixture')
 elif args.require_swift:
     check(False, 'swiftc is required')

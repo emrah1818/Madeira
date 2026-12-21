@@ -2617,12 +2617,63 @@ static size_t    ios_jumbo_hold_min;
 
 static void *anon_mmap_tryfixed( void *start, size_t size, int prot, int flags );
 
+/* FEX's ios_reserve_fex_arena() plan[] searches upward from 0x0200000000 (8 GB)
+ * with a 2 GB minimum entry. Because opt-in jumbo-mb runs before the arena, keep
+ * at least one 64 KB-aligned >= 2 GB hole above 8 GB free so a huge jumbo-mb on
+ * a tight 63 GB map can never starve FEX into "ml774 NO ARENA RESERVED". */
+/* jumbo-first-1 (Dec 18 2026): from upstream Madeira PR #679 by Muhammad Mugni
+ * Hadi (mugnimaestra), issue #667. Madeira change: the new order (holdback BEFORE
+ * FEX's arena) and the arena-headroom refusal are OFF by default; madeira.cfg
+ * jumbo-first = 1 in the game's own config turns them on. Off = ml997 order as
+ * before. The negative/overflow guards on jumbo-mb / jumbo-keep-mb and the
+ * 64 KB-aligned hole scan are always in (same result for valid values). */
+int ios_jumbo_first_on( void )
+{
+    static int v = -1;
+    if (v < 0) v = madeira_cfg_int( "jumbo-first", 0 ) == 1 ? 1 : 0;
+    return v;
+}
+#define IOS_JUMBO_ARENA_FLOOR 0x0200000000ull
+#define IOS_JUMBO_ARENA_MIN   0x080000000ull
+
+static void ios_jumbo_hole_consider( unsigned long long hole_lo, unsigned long long hole_hi,
+                                     unsigned long long *best, unsigned long long *best_lo,
+                                     unsigned long long *best_hi, unsigned long long *best_arena,
+                                     unsigned long long *other_arena )
+{
+    unsigned long long aligned_lo, aligned_hi, aligned_len, arena_lo, arena_len;
+
+    if (hole_hi <= hole_lo || hole_lo > ~0xffffull) return;
+    aligned_lo = (hole_lo + 0xffffull) & ~0xffffull;
+    aligned_hi = hole_hi & ~0xffffull;
+    if (aligned_hi <= aligned_lo) return;
+    aligned_len = aligned_hi - aligned_lo;
+
+    arena_lo = (aligned_lo < IOS_JUMBO_ARENA_FLOOR) ? IOS_JUMBO_ARENA_FLOOR : aligned_lo;
+    arena_len = (aligned_hi > arena_lo) ? (aligned_hi - arena_lo) : 0;
+
+    if (aligned_len > *best)
+    {
+        if (*best_arena > *other_arena) *other_arena = *best_arena;
+        *best = aligned_len;
+        *best_lo = aligned_lo;
+        *best_hi = aligned_hi;
+        *best_arena = arena_len;
+    }
+    else if (arena_len > *other_arena)
+    {
+        *other_arena = arena_len;
+    }
+}
+
 void ios_jumbo_holdback_init( void )
 {
     static int done;
+    long long jumbo_mb, keep_mb;
     unsigned long long want = 0, ceiling = 0;
-    mach_vm_address_t addr = 0, prev_end = 0, best_at = 0;
-    unsigned long long best = 0;
+    mach_vm_address_t addr = 0, prev_end = 0;
+    unsigned long long best = 0, best_lo = 0, best_hi = 0;
+    unsigned long long best_arena = 0, other_arena = 0;
     task_vm_info_data_t vmi;
     mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
     void *got;
@@ -2630,8 +2681,10 @@ void ios_jumbo_holdback_init( void )
     if (done) return;
     done = 1;
 
-    want = (size_t)(madeira_cfg_int( "jumbo-mb", 0 ) * 1024ll * 1024ll);   /* ml1095: madeira.cfg jumbo-mb = N */
-    if (!want) return;                       /* opt-in: absent or 0 => off */
+    jumbo_mb = madeira_cfg_int( "jumbo-mb", 0 );   /* ml1095: madeira.cfg jumbo-mb = N */
+    if (jumbo_mb <= 0) return;                     /* opt-in: absent, 0, or invalid negative => off */
+    if ((unsigned long long)jumbo_mb > ((unsigned long long)(~(size_t)0) >> 20)) return;
+    want = (unsigned long long)jumbo_mb << 20;
     if (ios_jumbo_hold_size)                 /* madeira-bcd: env.MADEIRA_RDR2_VA_HOLD's hold, from virtual_init */
     {
         dprintf( 2, "[jumbo-hold] jumbo-mb = %llu ignored: 0x%llx +%llu MB is already held (MADEIRA_RDR2_VA_HOLD)\n",
@@ -2641,7 +2694,9 @@ void ios_jumbo_holdback_init( void )
     }
 
     /* ml1029: the keep floor, same units. ml1095: madeira.cfg jumbo-keep-mb = N */
-    ios_jumbo_hold_keep = (size_t)(madeira_cfg_int( "jumbo-keep-mb", 0 ) * 1024ll * 1024ll);
+    keep_mb = madeira_cfg_int( "jumbo-keep-mb", 0 );
+    if (keep_mb > 0 && (unsigned long long)keep_mb <= ((unsigned long long)(~(size_t)0) >> 20))
+        ios_jumbo_hold_keep = (size_t)((unsigned long long)keep_mb << 20);
     if (ios_jumbo_hold_keep)
         dprintf( 2, "[jumbo-hold] ml1029 keep floor from jumbo-keep-mb: "
                     "%llu MB (the rest of the holdback may be carved off the top)\n",
@@ -2651,7 +2706,7 @@ void ios_jumbo_holdback_init( void )
         ceiling = (unsigned long long)vmi.max_address;
     if (!ceiling) ceiling = 0x1000000000ull;
 
-    /* largest free hole below the ceiling */
+    /* largest 64 KB-aligned free hole below the ceiling */
     while (addr < ceiling)
     {
         mach_vm_size_t size = 0;
@@ -2663,23 +2718,19 @@ void ios_jumbo_holdback_init( void )
                                     (vm_region_recurse_info_t)&info, &c2 ) != KERN_SUCCESS)
             break;
         if (addr >= ceiling) break;
-        if (addr > prev_end && (unsigned long long)(addr - prev_end) > best)
-        {
-            best = (unsigned long long)(addr - prev_end);
-            best_at = prev_end;
-        }
+        if (addr > prev_end)
+            ios_jumbo_hole_consider( (unsigned long long)prev_end, (unsigned long long)addr,
+                                     &best, &best_lo, &best_hi, &best_arena, &other_arena );
+        if (size == 0 || addr > ceiling - size) { prev_end = ceiling; break; }
         prev_end = addr + size;
         addr = prev_end;
     }
-    if (prev_end < ceiling && (unsigned long long)(ceiling - prev_end) > best)
-    {
-        best = (unsigned long long)(ceiling - prev_end);
-        best_at = prev_end;
-    }
+    if (prev_end < ceiling)
+        ios_jumbo_hole_consider( (unsigned long long)prev_end, ceiling,
+                                 &best, &best_lo, &best_hi, &best_arena, &other_arena );
 
     dprintf( 2, "[jumbo-hold] ml996 want=%llu MB; largest free hole 0x%llx +%llu MB "
-             "(ceiling 0x%llx)\n", want >> 20, (unsigned long long)best_at, best >> 20,
-             ceiling );
+             "(ceiling 0x%llx)\n", want >> 20, best_lo, best >> 20, ceiling );
     if (best < want)
     {
         dprintf( 2, "[jumbo-hold] ml996 NOT holding: the largest hole is smaller than the "
@@ -2687,17 +2738,30 @@ void ios_jumbo_holdback_init( void )
         return;
     }
 
-    /* place at the TOP of the hole: Wine's furniture and the PEB band grow from
-     * the bottom, so leaving the bottom free is what keeps them out of here. */
+    /* place at the TOP of the 64 KB-aligned sub-range [best_lo, best_hi): Wine's
+     * furniture and the PEB band grow from the bottom, and because best_hi and
+     * want are 64 KB-aligned with best_hi - best_lo >= want, [base, base + want)
+     * is guaranteed 64 KB-aligned and strictly inside the free hole. */
     {
-        uintptr_t base = (uintptr_t)(best_at + (best - want));
-        base &= ~(uintptr_t)0xffff;          /* 64K granule */
-        got = anon_mmap_tryfixed( (void *)base, (size_t)want, PROT_NONE, MAP_NORESERVE );
+        unsigned long long base = best_hi - want;
+        unsigned long long rem_lo = (best_lo < IOS_JUMBO_ARENA_FLOOR) ? IOS_JUMBO_ARENA_FLOOR : best_lo;
+        unsigned long long rem_arena = (base > rem_lo) ? (base - rem_lo) : 0;
+        unsigned long long arena_headroom = (rem_arena > other_arena) ? rem_arena : other_arena;
+
+        if (ios_jumbo_first_on() && arena_headroom < IOS_JUMBO_ARENA_MIN)   /* jumbo-first-1: only when the holdback runs before the arena */
+        {
+            dprintf( 2, "[jumbo-hold] ml996 NOT holding: %llu MB would leave at most %llu MB "
+                     "above 0x%llx for FEX's arena (need >= %llu MB)\n",
+                     want >> 20, arena_headroom >> 20, IOS_JUMBO_ARENA_FLOOR,
+                     IOS_JUMBO_ARENA_MIN >> 20 );
+            return;
+        }
+        got = anon_mmap_tryfixed( (void *)(uintptr_t)base, (size_t)want, PROT_NONE, MAP_NORESERVE );
         if (got == MAP_FAILED)
         {
             dprintf( 2, "[jumbo-hold] ml996 reserve of 0x%llx +%llu MB FAILED errno=%d -- not "
                      "overwriting anything; the guest reservation will fail as before\n",
-                     (unsigned long long)base, want >> 20, errno );
+                     base, want >> 20, errno );
             return;
         }
         ios_jumbo_hold_base = (uintptr_t)got;
@@ -9403,10 +9467,42 @@ int ios_small_map;
 uintptr_t ios_guest_band_lo = 0x7000000000ULL, ios_guest_band_hi = 0x8000000000ULL;      /* fault addresses */
 uintptr_t ios_guest_band_pc_lo = 0x7000000000ULL;                                         /* fault pcs */
 
+/* short-map-wow-slot (env.MADEIRA_SHORT_MAP_WOW_SLOT = 1 in a game's own config; off by default):
+ * on a map that ends at 0x7180000000 (454 GB) the only 4 GB-aligned guest-window slot is
+ * [0x7000000000, 0x7100000000), and the JIT pool's RW alias sat in it, so no 32-bit program could
+ * start (Isaac 215 log: "JIT pool: RX=0x148000000, RW=0x7000000000", "[wow-window] refused: map too
+ * small (5708 MB free VA ...)", "BOOT FAILED at stage 'guest-window-reserve'", Dock code 45). The app
+ * (StikJITHelper) then holds that slot PROT_NONE before the pool is made, maps the alias above it and
+ * publishes the hold's base here. 0 = no hold. */
+static int ios_short_map_hold_released;   /* given back at session start: the floor and pick go back to normal */
+static ULONG_PTR ios_short_map_wow_hold_base(void)
+{
+    static int done;
+    static ULONG_PTR base;
+
+    if (__atomic_load_n( &ios_short_map_hold_released, __ATOMIC_ACQUIRE )) return 0;
+    if (!__atomic_load_n( &done, __ATOMIC_ACQUIRE ))
+    {
+        const char *e = getenv( "WINE_IOS_SHORT_MAP_WOW_HOLD" );
+        ULONG_PTR b = (e && *e) ? (ULONG_PTR)strtoull( e, NULL, 16 ) : 0;
+        if (b != (ULONG_PTR)0x7000000000ULL) b = 0;   /* the only layout the app makes */
+        base = b;
+        __atomic_store_n( &done, 1, __ATOMIC_RELEASE );
+    }
+    return base;
+}
+
 /* The floor as on a 512 GB map (ios_wow_band uses it to detect a small map). */
 static inline ULONG_PTR ios_usable_va_floor_big(void)
 {
     size_t sz = ios_jit_pool_size_global;
+    /* short-map-wow-slot: the alias sits above the held slot; the furniture starts where it ends,
+     * not inside the slot (the Nov 17 review of short-map-rw-alias, item 1). */
+    if (sz && ios_short_map_wow_hold_base())
+    {
+        ULONG_PTR rw = (ULONG_PTR)ios_jit_rw_base_global;
+        if (rw >= (ULONG_PTR)0x7100000000ULL && rw + sz < (ULONG_PTR)0x7400000000ULL) return rw + sz;
+    }
     if (ios_sc_layout_mode == 2 && ios_sc2_rdr2) return (ULONG_PTR)0x7010000000ULL;   /* IOS_SC2_RDR2_FLOOR */
     if (ios_sc_layout_mode == 2) return (ULONG_PTR)0x7100000000ULL;   /* IOS_SC2_FLOOR */
     /* madeira-bcd pool-low: the RW reservation starts with region C's alias, so the
@@ -13046,6 +13142,18 @@ static ULONG_PTR ios_wow_window_pick( unsigned *guard_owned )
     ULONG_PTR floor, ceil;
     ULONG_PTR cand;
 
+    /* short-map-wow-slot: the slot made from the app's hold lies below the band's floor (the
+     * furniture starts above the alias), so the band walk would never reach it: offer it first. */
+    if (ios_short_map_wow_hold_base())
+    {
+        unsigned i;
+        for (i = 0; i < ios_wow_placeholder_count; i++)
+            if (!ios_wow_placeholders[i].adopted &&
+                ios_wow_placeholders[i].base == ios_short_map_wow_hold_base() &&
+                ios_wow_window_try( ios_wow_placeholders[i].base, guard_owned ))
+                return ios_wow_placeholders[i].base;
+    }
+
     ios_wow_band( &floor, &ceil );
     if (ceil <= floor || ceil - floor < IOS_WOW_WINDOW_SIZE) return 0;
 
@@ -13128,6 +13236,64 @@ static void ios_wow_reserve_placeholders( unsigned max )
     pthread_mutex_unlock( &ios_wow_mutex );
 }
 
+/* short-map-wow-slot: is [base, +4 GB) still the app's untouched PROT_NONE hold? */
+static int ios_short_map_hold_intact( ULONG_PTR base )
+{
+    mach_vm_address_t a = base;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t obj = MACH_PORT_NULL;
+
+    if (mach_vm_region( mach_task_self(), &a, &size, VM_REGION_BASIC_INFO_64,
+                        (vm_region_info_t)&info, &cnt, &obj ) != KERN_SUCCESS) return 0;
+    return a == base && size >= IOS_WOW_WINDOW_SIZE && info.protection == VM_PROT_NONE;
+}
+
+/* short-map-wow-slot: turn the app's hold into this session's placeholder (want > 0), or give it
+ * back to the 64-bit side (want == 0: no 32-bit program is expected). Replaced in place, never
+ * unmapped, so nothing else can land in it between the two steps. Returns 1 when a placeholder
+ * was made. */
+static int ios_wow_short_map_hold_take( unsigned want )
+{
+    ULONG_PTR base = ios_short_map_wow_hold_base();
+
+    if (!base) return 0;
+    if (!ios_short_map_hold_intact( base ))
+    {
+        dprintf( 2, "[short-map-wow] the app's hold at %p is not an untouched 4 GB PROT_NONE range -- "
+                    "left alone, usual window rules\n", (void *)base );
+        return 0;
+    }
+    if (!want)
+    {
+        mach_vm_deallocate( mach_task_self(), base, IOS_WOW_WINDOW_SIZE );
+        __atomic_store_n( &ios_short_map_hold_released, 1, __ATOMIC_RELEASE );
+        dprintf( 2, "[short-map-wow] no 32-bit program expected: the held slot %p..%p goes back to the "
+                    "64-bit side\n", (void *)base, (void *)(base + IOS_WOW_WINDOW_SIZE) );
+        return 0;
+    }
+    pthread_mutex_lock( &ios_wow_mutex );
+    if (ios_wow_placeholder_count >= IOS_WOW_MAX_WINDOWS ||
+        anon_mmap_fixed( (void *)base, IOS_WOW_WINDOW_SIZE, PROT_NONE, MAP_NORESERVE ) == MAP_FAILED)
+    {
+        pthread_mutex_unlock( &ios_wow_mutex );
+        dprintf( 2, "[short-map-wow] could not take over the held slot %p (%s) -- usual window rules\n",
+                 (void *)base, strerror( errno ) );
+        return 0;
+    }
+    mmap_add_reserved_area( (void *)base, IOS_WOW_WINDOW_SIZE );
+    ios_wow_placeholders[ios_wow_placeholder_count].base        = base;
+    ios_wow_placeholders[ios_wow_placeholder_count].guard_owned = 0;   /* the guard is the window's top page */
+    ios_wow_placeholders[ios_wow_placeholder_count].adopted     = 0;
+    ios_wow_placeholder_count++;
+    pthread_mutex_unlock( &ios_wow_mutex );
+    dprintf( 2, "[short-map-wow] placeholder reserved B=%p..%p from the app's hold (JIT RW alias at %p); "
+                "the free-VA rule is not applied to it (env.MADEIRA_SHORT_MAP_WOW_SLOT = 0 turns this off)\n",
+             (void *)base, (void *)(base + IOS_WOW_WINDOW_SIZE), ios_jit_rw_base_global );
+    return 1;
+}
+
 /***********************************************************************
  *           ios_wow_session_start
  *
@@ -13169,11 +13335,18 @@ static void ios_wow_session_start(void)
         dprintf( 2, "[wow-window] MADEIRA_WOW_HOLD_WINDOWS=%s: holding %u guest-window placeholder%s for a 32-bit "
                     "program this session starts later\n", hold, want, want == 1 ? "" : "s" );
     }
-    else return;
+    else
+    {
+        ios_wow_short_map_hold_take( 0 );   /* short-map-wow-slot: give an unneeded hold back */
+        return;
+    }
 
     ios_wow_session_arm();
-    if (!ios_wow_map_allows_window()) return;
-    ios_wow_reserve_placeholders( want );
+    if (!ios_wow_short_map_hold_take( want ))
+    {
+        if (!ios_wow_map_allows_window()) return;
+        ios_wow_reserve_placeholders( want );
+    }
 
     /* the held placeholders go only to the game's own 32-bit programs (see ios_wow_hold_for) */
     if (hold_n && !ios_main_image_i386 && ios_wow_env_ulong( "MADEIRA_WOW_PLACEHOLDERS", 0 ) != 1)
@@ -16267,6 +16440,9 @@ struct ios_vh_site
     uint64_t image_returns[8];
     unsigned int nr_returns, valid;
     char *base;
+    /* [free-origin32]: a 32-bit (WoW64) caller's own i386 Eip/Esp, read from the
+     * WOW64_CPURESERVED area at the time of the free; 0 when not captured. */
+    unsigned int wow_valid, wow_eip, wow_esp;
 };
 struct ios_vh_rec
 {
@@ -16287,6 +16463,53 @@ static unsigned int ios_vh_ms( void )
     struct timespec ts;
     clock_gettime( CLOCK_MONOTONIC, &ts );
     return (unsigned int)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+/* [free-origin32] rev=free-origin32-1 (BioShock 2007, Dec 19 scan): the free-origin scan
+ * above reads FEX's saved x64 context and x64 stack, which a 32-bit (WoW64) program never
+ * fills (emmysdaddy 216: "[free-origin] ... state-rip=0 ec-ctx-rip=0 ec-ctx-rsp=0 ...
+ * candidates=0" for the 4 MB view Bioshock.exe read 1.8 s after its own thread freed it).
+ * With env.MADEIRA_FREE_ORIGIN32 = 1 this also reads the caller's i386 context from
+ * TlsSlots[WOW64_TLS_CPURESERVED] (Machine 0x14c, I386_CONTEXT at +4: Eip 0xb8, Esp 0xc4)
+ * and scans 128 32-bit stack slots for return addresses inside the main image. Guest
+ * addresses are host - ios_wow_base(). Passive: reads only, prints only at a fault.
+ * Off (default): unset or env.MADEIRA_FREE_ORIGIN32 = 0. */
+static int ios_free_origin32_on = -1;
+static void ios_vh_capture_free_site32( struct ios_vh_site *site, uintptr_t image_lo, uintptr_t image_hi )
+{
+    TEB *teb = NtCurrentTeb();
+    ULONG_PTR wb;
+    const unsigned char *cpu, *ctx;
+    struct file_view *sv;
+    uintptr_t host_sp, sv_end;
+    unsigned int i;
+
+    if (ios_free_origin32_on < 0)
+    {
+        const char *e = getenv( "MADEIRA_FREE_ORIGIN32" );
+        ios_free_origin32_on = e && !strcmp( e, "1" );
+        if (ios_free_origin32_on)
+            dprintf( 2, "[free-origin32] rev=free-origin32-1 on: 32-bit callers' Eip/Esp are kept for "
+                     "freed views of 1 MB+ (env.MADEIRA_FREE_ORIGIN32 = 0 turns this off)\n" );
+    }
+    if (!ios_free_origin32_on || !teb || !(wb = ios_wow_base())) return;
+    if (!(cpu = teb->TlsSlots[WOW64_TLS_CPURESERVED])) return;
+    if (*(const USHORT *)(cpu + 2) != IMAGE_FILE_MACHINE_I386) return;
+    ctx = cpu + 4;   /* sizeof(WOW64_CPURESERVED), I386_CONTEXT alignment 4 */
+    site->wow_eip = *(const DWORD *)(ctx + 0xb8);
+    site->wow_esp = *(const DWORD *)(ctx + 0xc4);
+    site->wow_valid = 1;
+    if (!image_lo || site->nr_returns || (site->wow_esp & 3)) return;
+    host_sp = wb + site->wow_esp;
+    if (!(sv = find_view( (void *)host_sp, 0 ))) return;
+    sv_end = (uintptr_t)sv->base + sv->size;
+    if (!(sv->protect & VPROT_COMMITTED) || !(sv->protect & VPROT_READ)) return;
+    for (i = 0; i < 128 && sv_end - host_sp >= (i + 1) * sizeof(DWORD) &&
+                site->nr_returns < ARRAY_SIZE(site->image_returns); i++)
+    {
+        uintptr_t candidate = wb + ((const DWORD *)host_sp)[i];
+        if (candidate >= image_lo && candidate < image_hi)
+            site->image_returns[site->nr_returns++] = candidate;
+    }
 }
 static void ios_vh_capture_free_site( const struct file_view *view, void *native_return )
 {
@@ -16333,6 +16556,8 @@ static void ios_vh_capture_free_site( const struct file_view *view, void *native
                 site->image_returns[site->nr_returns++] = candidate;
         }
     }
+    site->wow_valid = 0;
+    ios_vh_capture_free_site32( site, image_lo, image_hi );
     site->valid = 1;
 }
 static void ios_vh_note( char kind, const struct file_view *view )
@@ -16366,6 +16591,12 @@ static void ios_vh_dump( const void *addr )
                      r->base, r->site.native_return, (unsigned long long)r->site.state_rip,
                      (unsigned long long)r->site.ctx_rip, (unsigned long long)r->site.ctx_rsp,
                      (unsigned long long)r->site.image_base, r->site.nr_returns );
+            if (r->site.wow_valid)
+                dprintf( 2, "[free-origin32] view=%p i386 eip=%#x esp=%#x main-image(guest)=%#llx "
+                         "eip exe+rva=%#llx (rev=free-origin32-1)\n", r->base, r->site.wow_eip,
+                         r->site.wow_esp, (unsigned long long)(r->site.image_base - ios_wow_base()),
+                         (unsigned long long)(r->site.image_base && r->site.wow_eip >= r->site.image_base - ios_wow_base()
+                             ? r->site.wow_eip - (r->site.image_base - ios_wow_base()) : 0) );
             for (j = 0; j < r->site.nr_returns; j++)
                 dprintf( 2, "[free-origin]   candidate[%u]=%#llx exe+rva=%#llx\n", j,
                          (unsigned long long)r->site.image_returns[j],
@@ -24773,14 +25004,15 @@ static void ios_wow_window_census( const void *start, const void *end )
         dprintf( 2, "[wow-census]   %p+0x%zx protect=%08x\n", top[i].base, top[i].size, top[i].protect );
 }
 
-static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
-                          unsigned int alloc_type, unsigned int vprot,
-                          ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask )
+static NTSTATUS map_view_ex( struct file_view **view_ret, void *base, size_t size,
+                             unsigned int alloc_type, unsigned int vprot,
+                             ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask,
+                             BOOL defer_mprotect )
 {
     ios_af.stage = 0;   /* ml814: this request's attribution starts clean */
     int top_down = alloc_type & MEM_TOP_DOWN;
     void *ptr;
-    int unix_prot = get_unix_prot( vprot );
+    int unix_prot = defer_mprotect ? PROT_NONE : get_unix_prot( vprot );
     NTSTATUS status;
 
     if (!align_mask) align_mask = granularity_mask;
@@ -24797,7 +25029,22 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
         TRACE( "found view %p, size %p, protect %#x.\n", view->base, (void *)view->size, view->protect );
 
         view->protect = vprot | VPROT_PLACEHOLDER;
-        set_vprot( view, base, size, vprot );
+        if (defer_mprotect)
+        {
+            /* Keep the anonymous zero placeholder PROT_NONE until
+             * map_file_into_view_ex() atomically maps the section file via
+             * mmap(MAP_FIXED); otherwise concurrent threads accessing a
+             * lifted view during view coalescing silently read zeros (and
+             * lose writes) instead of faulting on the PROT_NONE gap. */
+            BYTE p = vprot;
+            if (enable_write_exceptions && is_vprot_exec_write( p )) p |= VPROT_WRITEWATCH;
+            else if (use_kernel_writewatch && view->protect & VPROT_WRITEWATCH) p &= ~VPROT_WRITEWATCH;
+            set_page_vprot( base, size, p );
+        }
+        else
+        {
+            set_vprot( view, base, size, vprot );
+        }
         if (vprot & VPROT_WRITEWATCH)
         {
             kernel_writewatch_register_range( view, base, size );
@@ -24809,10 +25056,13 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
 
     if (limit_high && limit_low >= limit_high) return STATUS_INVALID_PARAMETER;
 
-    if (use_kernel_writewatch && vprot & VPROT_WRITEWATCH)
-        unix_prot = get_unix_prot( vprot & ~VPROT_WRITEWATCH );
+    if (!defer_mprotect)
+    {
+        if (use_kernel_writewatch && vprot & VPROT_WRITEWATCH)
+            unix_prot = get_unix_prot( vprot & ~VPROT_WRITEWATCH );
 
-    unix_prot &= ~PROT_EXEC;
+        unix_prot &= ~PROT_EXEC;
+    }
 
     if (base)
     {
@@ -25237,6 +25487,31 @@ done:
     status = create_view( view_ret, ptr, size, vprot );
     if (status != STATUS_SUCCESS) unmap_area( ptr, size );
     return status;
+}
+
+/* upstream-section-defer-prot (willfaust/Madeira larp-compat 7ff0e0e, Will Faust, GPL-3.0-or-later):
+ * a section view's placeholder stays PROT_NONE until map_file_into_view_ex() maps the file over
+ * it with MAP_FIXED, so a thread that touches the view in between faults and waits instead of
+ * reading anonymous zeros (and losing its writes). Opt-in: env.MADEIRA_SECTION_DEFER_PROT = 1
+ * (game's own config). Off (default): the placeholder gets the view's protection at once, as
+ * before. Read once. */
+static BOOL ios_section_defer_prot( void )
+{
+    static int mode = -1;
+    if (mode < 0)
+    {
+        const char *e = getenv( "MADEIRA_SECTION_DEFER_PROT" );
+        mode = (e && e[0] == '1') || madeira_cfg_int( "env.MADEIRA_SECTION_DEFER_PROT", 0 ) == 1;
+        if (mode) dprintf( 2, "[section-defer-prot] on: section views stay no-access until their file is mapped\n" );
+    }
+    return mode == 1;
+}
+
+static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
+                          unsigned int alloc_type, unsigned int vprot,
+                          ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask )
+{
+    return map_view_ex( view_ret, base, size, alloc_type, vprot, limit_low, limit_high, align_mask, FALSE );
 }
 
 
@@ -30364,7 +30639,7 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
         if (lazy) ios_lazy_ph_cover( lazy, (char *)base + size );
     }
 #endif
-    res = map_view( &view, base, size, alloc_type, vprot, limit_low, limit_high, 0 );
+    res = map_view_ex( &view, base, size, alloc_type, vprot, limit_low, limit_high, 0, ios_section_defer_prot() );
     if (res) goto done;
 
     TRACE( "handle=%p size=%lx offset=%s\n", handle, size, wine_dbgstr_longlong(offset.QuadPart) );
@@ -30760,31 +31035,6 @@ unsigned long long ios_avail_phys( unsigned long long host_free )
                      "(madeira.cfg avail-phys-cef-mb)\n", cef >> 20, value >> 20 );
         value = cef;
     }
-    /* madeira-digimon: avail-phys-floor-mb = N (madeira.cfg or the game's own
-     * file, MB, 0 = off): report at least N MB as available physical memory, and
-     * so as available page file (GlobalMemoryStatusEx derives both from it), for
-     * a game that checks them before it starts (Digimon Story Time Stranger:
-     * "Insufficient memory or disk space"). Held below hw.memsize, the commit
-     * limit get_performance_info reports, so committed pages never go negative. */
-    {
-        static int floor_read, floor_said;
-        static unsigned long long floor_bytes;
-        if (!floor_read)
-        {
-            long long fmb = madeira_cfg_int( "avail-phys-floor-mb", 0 );
-            floor_read = 1;
-            floor_bytes = fmb > 0 && fmb <= 65536 ? (unsigned long long)fmb << 20 : 0;
-            if (floor_bytes && memsize && floor_bytes > memsize - (512ull << 20))
-                floor_bytes = memsize - (512ull << 20);
-        }
-        if (floor_bytes && value < floor_bytes)
-        {
-            if (floor_said++ < 4)
-                dprintf( 2, "[avail-phys] %llu MB reported as available instead of %llu MB "
-                         "(madeira.cfg avail-phys-floor-mb)\n", floor_bytes >> 20, value >> 20 );
-            value = floor_bytes;
-        }
-    }
     return value;
 }
 
@@ -31028,28 +31278,6 @@ void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 )
                 dprintf( 2, "ml993: no usable memory limit from any source -- reporting "
                          "hw.memsize (%llu MB) unchanged\n",
                          (unsigned long long)memsize >> 20 );
-        }
-        /* madeira-digimon: an explicit totalphys (or MADEIRA_TOTAL_PHYS_MB) is
-         * reported as given, above hw.memsize too: Digimon Story Time Stranger
-         * stops at start with "Insufficient memory or disk space" on an 8 GB
-         * iPad that reports 7642 MB, and the clamp below only ever lowers. */
-        {
-            static int raise_said;
-            unsigned long long want = 0;
-            const char *env = getenv( "MADEIRA_TOTAL_PHYS_MB" );
-            if (env && *env) want = strtoull( env, NULL, 10 ) * 1024ull * 1024ull;
-            else
-            {
-                long long mb = madeira_cfg_int( "totalphys", 0 );   /* ml1095: madeira.cfg totalphys = N */
-                if (mb > 0) want = (unsigned long long)mb * 1024ull * 1024ull;
-            }
-            if (want && want / page_size > (unsigned long long)info->MmHighestPhysicalPage)
-            {
-                if (!raise_said++)
-                    dprintf( 2, "[totalphys] reporting %llu MB of physical memory as configured (hw.memsize %llu MB)\n",
-                             want >> 20, ((unsigned long long)info->MmHighestPhysicalPage * page_size) >> 20 );
-                info->MmHighestPhysicalPage = want / page_size;
-            }
         }
         if (cached_limit && cached_limit / page_size < (unsigned long long)info->MmHighestPhysicalPage)
         {

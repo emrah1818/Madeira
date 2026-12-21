@@ -1460,11 +1460,12 @@ enum GetHelpUpload {
 
     /// The zip, under maxZip: tries with less of each log until it fits. nil if it can't be written.
     static func make(title: String, windowsPath: String, report: String, gameText: String?, device: String,
-                     stillRunning: Bool = false) -> URL? {
+                     stillRunning: Bool = false, runOnly: Bool = false) -> URL? {
         guard let docs = ClaudeHelp.documents else { return nil }
         let run = ClaudeHelp.logFor(title: title, in: docs)
         // (get-help-earlier-run) this game's run before this one, to compare with.
-        let earlier = ClaudeHelp.earlierRunLog(title: title, current: run, in: docs)
+        // (log-every-run) runOnly: not the earlier run (it went up when it ended).
+        let earlier = runOnly ? nil : ClaudeHelp.earlierRunLog(title: title, current: run, in: docs)
         let logs: [(String, URL?)] = [("game-run.txt", run), ("earlier-run.txt", earlier),
                                        ("madeira-log.txt", docs.appendingPathComponent("madeira-log.txt"))]
         var texts: [(String, String)] = [("report.txt", report), ("device.txt", device)]
@@ -1489,8 +1490,12 @@ enum GetHelpUpload {
                 for (name, text) in texts { try zip.add(name: name, data: Data(text.utf8)) }
                 for (name, log) in logs {
                     guard let log, FileManager.default.fileExists(atPath: log.path) else { continue }
+                    // (log-every-run) runOnly: only the end of madeira-log.txt. (log-noise-cut) the run's log keeps its
+                    // last slimTailBytes whole: repeats are cut only before that, so what led up to the end is all there.
                     let slim = slimLogs ? LogSlim(skipStarts: name == "madeira-log.txt" ? sentRuns : []) : nil
-                    try zip.add(name: name, data: scrubbedTail(log, cap: cap, slim: slim,
+                    let logCap = runOnly && name == "madeira-log.txt" ? min(cap, runOnlyAppLogCap) : cap
+                    try zip.add(name: name, data: scrubbedTail(log, cap: logCap, slim: slim,
+                                                                keepTail: name == "madeira-log.txt" ? 0 : slimTailBytes,
                                                                 note: name == "game-run.txt" ? runningNote : nil))
                 }
                 try zip.finish()
@@ -1509,6 +1514,15 @@ enum GetHelpUpload {
 
     /// (log-fixes) env.MADEIRA_UPLOAD_SLIM = 0 sends every line of each log (LogSlim.swift).
     static let slimLogs = MadeiraConfig.flag("MADEIRA_UPLOAD_SLIM")
+    /// (log-every-run) the end of madeira-log.txt that goes with each run (the whole app log goes at the next start).
+    static let runOnlyAppLogCap: UInt64 = 4 * 1024 * 1024
+    /// (log-noise-cut, Dec 18 2026, Cameron: "noise we can remove from the logs, like only for sure noise") The
+    /// last this-many bytes of a run's log skip LogSlim: every line just before a crash or the end stays.
+    /// env.MADEIRA_UPLOAD_SLIM_TAIL_KB (default 2048; 0 = slim the whole log, as in 215).
+    /// All cutting off: env.MADEIRA_UPLOAD_SLIM = 0 (every line of every log).
+    static var slimTailBytes: UInt64 {
+        UInt64(max(0, Int(MadeiraConfig.get("env.MADEIRA_UPLOAD_SLIM_TAIL_KB") ?? "") ?? 2048)) * 1024
+    }
 
     /// A run file's first "[run-start] #N" line (ClaudeHelp copies runs line for line).
     static func firstRunStart(_ url: URL) -> String? {
@@ -1523,9 +1537,12 @@ enum GetHelpUpload {
 
     /// The log's newest `cap` bytes, scrubbed line by line (a cut start drops its half line).
     /// `slim` (log-fixes) leaves out repeats; `note` goes first.
-    static func scrubbedTail(_ log: URL, cap: UInt64, slim: LogSlim? = nil, note: String? = nil) -> Data {
+    static func scrubbedTail(_ log: URL, cap: UInt64, slim: LogSlim? = nil, keepTail: UInt64 = 0, note: String? = nil) -> Data {
         let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
         let from = size > cap ? size - cap : 0
+        // (log-noise-cut) lines that start at or after this byte are written whole, never slimmed.
+        let wholeFrom = size > keepTail ? size - keepTail : 0
+        var at = from
         var out = Data()
         if let note { out.append(Data(note.utf8)) }
         if from > 0 { out.append(Data("(The start of this log was cut to fit Sentry's upload limit.)\n".utf8)) }
@@ -1535,8 +1552,10 @@ enum GetHelpUpload {
             out.append(0x0A)
         }
         LogLines.forEach(in: log, fromByte: from) { raw in
+            let here = at
+            at += UInt64(raw.utf8.count + 1)
             if first { first = false; return }
-            if let slim { slim.take(raw).forEach(write) } else { write(raw) }
+            if let slim, keepTail == 0 || here < wholeFrom { slim.take(raw).forEach(write) } else { write(raw) }
         }
         slim?.finish().forEach(write)
         return out

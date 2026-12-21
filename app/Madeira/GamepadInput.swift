@@ -208,6 +208,11 @@ final class GamepadInput: @unchecked Sendable {
     /// the first Wine process read MADEIRA_HIDPAD to create the device and its
     /// registry entries. In XInput mode it only unsets that and logs.
     @MainActor func beginPadSession() {
+        if ObeliskLinuxSession.shared.isGameSession {
+            queue.async { [self] in hidActive = false; hidKeepsXInput = false }
+            beginPadOutput(xinput: false, hid: false, value: "linux")
+            return
+        }
         var mode = Self.configuredPadMode()
         let output = Self.configuredPadOutput()
         // pad-auto: nothing chosen (or "auto"): a game that reads pads through SDL or Godot 4 gets a
@@ -577,6 +582,7 @@ final class GamepadInput: @unchecked Sendable {
         // Capture the live profile on main. Re-fetching extendedGamepad on the
         // polling queue yielded stale axes on devices tested in the fork.
         if controllerGyro { PadAssistSensors.setControllerGyro(true) }
+        let lightsOn = ControllersTab.playerLightsOn
         let live = GCController.controllers().compactMap { controller -> (GCController, GCExtendedGamepad)? in
             guard let profile = controller.extendedGamepad else { return nil }
             controller.handlerQueue = queue
@@ -633,7 +639,7 @@ final class GamepadInput: @unchecked Sendable {
                     controllers[j] = nil; profiles[j] = nil; joinedAt[j] = 0
                     winios_gamepad_set_vibration(Int32(j), 0, 0)
                     winios_gamepad_set_vibration(0, 0, 0)
-                    winios_gamepad_set_state(Int32(j), nil)
+                    publish(Int32(j), nil)
                     clearBattery(j)
                     batteryNextRead[0] = 0
                     LogStore.shared.log("[xinput] ml2172 slot=\(j) moved to slot 0: player 1 reconnected as a new controller")
@@ -642,6 +648,7 @@ final class GamepadInput: @unchecked Sendable {
             // ml2106: the pad in each slot is where that slot's rumble plays
             // (and slot 0's the DualSense output); unchanged slots are no-ops.
             for i in controllers.indices { madeira_pad_output_set_slot(Int32(i), controllers[i]) }
+            applyPlayerLights(lightsOn)   // controllers-tab: off unless env.MADEIRA_CONTROLLERS_TAB = 1
             updateTimer()
             sample()
         }
@@ -690,6 +697,20 @@ final class GamepadInput: @unchecked Sendable {
         return UInt8((max(0, min(1, value)) * 255).rounded())
     }
 
+    private var linuxOutput: ((Int32, winios_gamepad?) -> Void)?
+    @MainActor func setLinuxOutput(_ output: ((Int32, winios_gamepad?) -> Void)?) {
+        queue.async { [self] in
+            if output == nil, let old = linuxOutput { for i in 0..<4 { old(Int32(i), nil) } }
+            linuxOutput = output
+            if output != nil { hidActive = false; hidKeepsXInput = false }
+            sample()
+        }
+    }
+    private func publish(_ slot: Int32, _ state: UnsafePointer<winios_gamepad>?) {
+        if let linuxOutput { linuxOutput(slot, state?.pointee) }
+        else { winios_gamepad_set_state(slot, state) }
+    }
+
     private func sample() {
         for i in profiles.indices {
             let pad = profiles[i]
@@ -706,7 +727,7 @@ final class GamepadInput: @unchecked Sendable {
                 if i == 0, active, let assist, gyroMouse(physical: false, touch: false) {
                     gyroToMouse(assist, held: GyroAim.heldWithoutPad(assist.when))
                 }
-                winios_gamepad_set_state(Int32(i), nil)
+                publish(Int32(i), nil)
                 clearBattery(i)
                 if hid { winios_hidpad_set_state(nil) }
                 continue
@@ -780,7 +801,7 @@ final class GamepadInput: @unchecked Sendable {
                                                      bindings: kbm, focused: HardwareInput.shared.baseFocused)
                         hidLive = nil
                         guard touchConnected else {
-                            winios_gamepad_set_state(Int32(i), nil)
+                            publish(Int32(i), nil)
                             if hid { winios_hidpad_set_state(nil) }
                             continue
                         }
@@ -806,7 +827,7 @@ final class GamepadInput: @unchecked Sendable {
                 // One controller, one API: player 1 is not also an XInput pad,
                 // as a DualSense on Windows is not (MADEIRA_HIDPAD_XINPUT=1 keeps both).
                 if !hidKeepsXInput {
-                    winios_gamepad_set_state(Int32(i), nil)
+                    publish(Int32(i), nil)
                     continue
                 }
             }
@@ -826,7 +847,7 @@ final class GamepadInput: @unchecked Sendable {
                 }
             }
             publishBattery(i, pad: pad)
-            winios_gamepad_set_state(Int32(i), &state)
+            publish(Int32(i), &state)
         }
     }
 
@@ -916,3 +937,69 @@ enum GamepadEventClaim {
         }
     }
 }
+
+// controllers-tab (Dec 17 2026): what Settings › Controllers reads and changes.
+// Everything here runs on `queue`, which owns the slots; results come back on main.
+// With env.MADEIRA_CONTROLLERS_TAB unset, nothing calls these and
+// applyPlayerLights is given false, so it does nothing.
+extension GamepadInput {
+    /// The controller in each XInput slot 0-3, delivered on main.
+    func slotControllers(_ done: @escaping @MainActor ([GCController?]) -> Void) {
+        queue.async { [self] in
+            let list = controllers
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(list) } }
+        }
+    }
+
+    /// Swaps two slots (either may be empty): the game sees player a's pad as
+    /// player b and the other way round, from the next sample on. Lasts until
+    /// a pad disconnects (refreshControllers keeps the slots it finds).
+    @MainActor func swapSlots(_ a: Int, _ b: Int, done: @escaping @MainActor ([GCController?]) -> Void) {
+        let lightsOn = ControllersTab.playerLightsOn
+        queue.async { [self] in
+            guard a != b, controllers.indices.contains(a), controllers.indices.contains(b) else {
+                let list = controllers
+                DispatchQueue.main.async { MainActor.assumeIsolated { done(list) } }
+                return
+            }
+            controllers.swapAt(a, b); profiles.swapAt(a, b); joinedAt.swapAt(a, b)
+            for i in [a, b] {
+                // Each slot starts still on its new pad: no carried-over motors,
+                // presses or battery; sample() republishes what is held now.
+                winios_gamepad_set_vibration(Int32(i), 0, 0)
+                winios_gamepad_set_state(Int32(i), nil)
+                clearBattery(i)
+                batteryNextRead[i] = 0
+                madeira_pad_output_set_slot(Int32(i), controllers[i])
+            }
+            LogStore.shared.log("[controllers-tab] swapped slot=\(a) and slot=\(b)")
+            applyPlayerLights(lightsOn)
+            updateTimer()
+            sample()
+            let list = controllers
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(list) } }
+        }
+    }
+
+    /// The Player lights toggle changed.
+    @MainActor func applyPlayerLightsNow() {
+        let on = ControllersTab.playerLightsOn
+        queue.async { [self] in applyPlayerLights(on, force: true) }
+    }
+
+    /// Queue-owned. Each pad shows its slot as its player number. Slot 0 is
+    /// left to PadOutput while the HID controller is on (the game's own
+    /// player LEDs go there). Off: only a forced call (the toggle) clears them.
+    fileprivate func applyPlayerLights(_ on: Bool, force: Bool = false) {
+        guard on || force else { return }
+        let wanted: [(GCController, GCControllerPlayerIndex)] = controllers.indices.compactMap { i in
+            guard let c = controllers[i], !(i == 0 && hidActive) else { return nil }
+            return (c, on ? GCControllerPlayerIndex(rawValue: i) ?? .indexUnset : .indexUnset)
+        }
+        guard !wanted.isEmpty else { return }
+        DispatchQueue.main.async {
+            for (c, index) in wanted where c.playerIndex != index { c.playerIndex = index }
+        }
+    }
+}
+

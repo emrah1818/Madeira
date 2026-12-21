@@ -45,6 +45,47 @@ INT_READERS = {"madeira_cfg_int", "mad_cfg_int_pe"}
 # Titles, kinds and fixed choices for options with a dedicated Settings row.
 # "choices" are (value, label); the empty value means "remove the key".
 OVERLAY = {
+    # build 212
+    "env.MADEIRA_FEX_JIT_EXIT_STACK_RESET": {"category": 'FEX emulator', "title": 'Emulator: reset the stack on JIT exit', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_FEX_MMX_PUNPCKL_M32": {"category": 'FEX emulator', "title": 'Emulator: MMX unpack reads 32 bits', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_FEX_UNITY_PLAYER": {"category": 'FEX emulator', "title": 'Emulator: Unity ring buffer ordering', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_FEX_RPM_THREAD_LOCK": {"category": 'FEX emulator', "title": 'Emulator: thread lock fix', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_FEX_ZEN2_OPS": {"category": 'FEX emulator', "title": 'Emulator: AMD wait instructions', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_EC_STALE_NOEXEC": {"category": 'FEX emulator', "title": 'Emulator: retry a stale no-execute fault', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_FWTABLE_TOUCH": {"category": 'Wine core', "title": 'Check the firmware table buffer first', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_GAMEDIR_DLL_LOG": {"category": 'Wine core', "title": 'Log DLLs loaded from the game folder', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_MACHINE_QUERY_LOG": {"category": 'Wine core', "title": 'Log machine type questions', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_SECTION_DEFER_PROT": {"category": 'Wine core', "title": 'Delay section protection', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_RECORD_READBACK": {"category": 'Wine core', "title": 'Read Steam records back after writing', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_MCD_FIXES": {"category": 'Wine core', "title": 'Minecraft Dungeons guards', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_STEAM_UPDATE_HOLD": {"category": 'App & front end', "title": 'Hold Steam updates', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_KEY_BAR": {"category": 'App & front end', "title": 'Floating key bar', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_WILL_IT_RUN": {"category": 'App & front end', "title": 'Will it run card', "kind": "bool", "default": '0',
+        "note": 'Off unless set to 1.'},
+    "env.MADEIRA_MCD_REGISTRY": {"category": 'Wine core', "title": 'Minecraft Dungeons: registry guard', "kind": "bool", "default": '1',
+        "note": 'Does nothing unless env.MADEIRA_MCD_FIXES = 1; 0 turns this part off.'},
+    "env.MADEIRA_MCD_TOKEN_GUARD": {"category": 'Wine core', "title": 'Minecraft Dungeons: token guard', "kind": "bool", "default": '1',
+        "note": 'Does nothing unless env.MADEIRA_MCD_FIXES = 1; 0 turns this part off.'},
+    "env.MADEIRA_MCD_PROTECT_GUARD": {"category": 'Wine core', "title": 'Minecraft Dungeons: protect guard', "kind": "bool", "default": '1',
+        "note": 'Does nothing unless env.MADEIRA_MCD_FIXES = 1; 0 turns this part off.'},
+    "env.MADEIRA_MCD_GUEST_RESULT": {"category": 'Wine core', "title": 'Minecraft Dungeons: guest result', "kind": "bool", "default": '1',
+        "note": 'Does nothing unless env.MADEIRA_MCD_FIXES = 1; 0 turns this part off.'},
+    "env.MADEIRA_MCD_DRAW_LOG": {"category": 'Wine core', "title": 'Minecraft Dungeons: draw log', "kind": "bool", "default": '1',
+        "note": 'Does nothing unless env.MADEIRA_MCD_FIXES = 1; 0 turns this part off.'},
     # (wine-reloc-imagebase, 183) Read in PE ntdll with RtlQueryEnvironmentVariable_U (the name is in an
     # RtlInitUnicodeString), which the scan does not match.
     "env.MADEIRA_HIDE_WINE_EXPORTS": {"category": "Wine core (ntdll)", "title": "Test only: hide Wine version lookups on ntdll", "kind": "text", "default": "",
@@ -77,6 +118,12 @@ OVERLAY = {
     # (game-page-a) app/Madeira/AutoTune.swift, app/Madeira/GetHelpView.swift.
     "env.MADEIRA_AUTO_FIX_SELF": {"category": "App & front end", "title": "Auto-fix applies its known fix by itself", "kind": "bool", "default": "0",
                 "note": "Default off in build 201 (1 turns it on). After a game fails the same way twice, the fix auto-tune found is applied at once as a trial (judged by the next run, Undo on the game page; at most 3 tries per game, then Get Help opens). Each game can turn it off on its Fixes page. Off: only the Fix this game button applies it."},
+    # (fix-toggles) app/Madeira/GameFixToggles.swift, app/Madeira/Library.swift.
+    "env.MADEIRA_FIX_TOGGLES": {"category": "App & front end", "title": "New fixes as switches on the game page", "kind": "bool", "default": "1",
+                "note": "On by default. 0 turns it off. The game page's Fixes list starts with 'New fixes for this game': one switch per fix written for that game that this build has, named by the problem. A switch writes the fix's lines into the game's own config; off takes them out. A card under Play and 'N new' on the Fixes row point to fixes the player hasn't opened yet. 0: none of this."},
+    # (auto-fix-log-rules) app/Madeira/AutoTune.swift, app/Madeira/AutoTuneCore.swift.
+    "env.MADEIRA_AUTO_FIX_LOG_RULES": {"category": "App & front end", "title": "Auto-fix also uses Get Help's log rules", "kind": "bool", "default": "1",
+                "note": "Default on (Cameron, Dec 18). Auto-fix also knows Get Help's log-line rules (fixbook/log-rules.json, copied into the build), with the same safety: the same line twice, a trial start, kept only if the game got further, else taken out. Only rules whose fix was device-tested may be applied by itself (and only with env.MADEIRA_AUTO_FIX_SELF on); the rest wait for the Fix this game tap. Rules for a later build or no build are left out. 0: only the built-in rules."},
     # (page-fresh-entry) app/Madeira/Library.swift.
     "env.MADEIRA_PAGE_FRESH_ENTRY": {"category": "App & front end", "title": "Game page starts from the stored settings", "kind": "bool", "default": "1",
                 "note": "Default on. A game page that SwiftUI builds a second time starts from the stored entry, so closing it cannot save an older copy over newer settings (Launch arguments lost on 0.2.201). 0: the list's copy first, as before."},
@@ -89,6 +136,25 @@ OVERLAY = {
     # (ea-anticheat-warning, Boris / brogamery2-byte) app/Madeira/EAGames.swift.
     "env.MADEIRA_EA_ANTICHEAT_WARNING": {"category": "App & front end", "title": "EA games: warning sign on games with EA's anti-cheat", "kind": "bool", "default": "1",
                 "note": "Default on (idea and code: Boris, brogamery2-byte). A yellow triangle by Battlefield 2042, Battlefield 6, EA SPORTS FC and skate. in the EA list, and a note in the game sheet (EAGamesRules.antiCheatTable). 0: no sign, no note."},
+    # (wine-linux-ea, @twentyrru / Twenty, madeira-linux 0.2.181-eac) app/Madeira/SwiftEA, EALibrary.swift.
+    "env.MADEIRA_EA_STEAM_LINKED": {"category": "Steam & Dock", "title": "EA library: also list games bought on Steam and linked to the EA account", "kind": "bool", "default": "1",
+                "note": "Default on. The EA library also asks EA for games bought on Steam and linked to the EA account (storefront STEAM, not verified against EA's schema: a refused query falls back to the EA store only). 0: the EA store only, as before."},
+    "env.MADEIRA_EA_VERIFY_EXISTING": {"category": "Steam & Dock", "title": "EA install: keep matching files already in the folder", "kind": "bool", "default": "1",
+                "note": "Default on. A first EA install also checks files already in the folder (for example a copy brought by cable) and keeps the ones whose CRC matches. 0: every file is downloaded, as before."},
+    "env.MADEIRA_EA_STEAM_SOURCE": {"category": "Steam & Dock", "title": "EA launch: name Steam as the entitlement source for Steam-linked games", "kind": "bool", "default": "0",
+                "note": "Default off (tried on NFS Heat, 29 Nov: no change). 1: a game bought on Steam is launched with EAEntitlementSource and EAExternalSource set to STEAM instead of EA."},
+    # (eac-linux-toggle) app/Madeira/Library.swift.
+    "env.MADEIRA_EAC_LINUX_SUGGEST": {"category": "App & front end", "title": "Wine Linux: offer the Engine choice only for games with Easy Anti-Cheat files", "kind": "bool", "default": "1",
+                "note": "Default on, only in a build that bundles Wine Linux. The Engine picker (Wine iOS / Wine Linux, off = Wine iOS) appears on a game's page only when its folder holds Easy Anti-Cheat files (EasyAntiCheat folder, EasyAntiCheat_x64.dll and the like), or the game is already set to Wine Linux, or is Rocket League. 0: the picker is offered for every Epic, EA and hand-added game."},
+    # (rocket-league-recommended) app/Madeira/GameRecommendations.swift.
+    "env.MADEIRA_REC_ROCKET_LEAGUE": {"category": "App & front end", "title": "Rocket League: the players' recommended list (Wine desktop + Windows services first)", "kind": "bool", "default": "1",
+                "note": "Default on. Rocket League (rocketleague.exe / rocketleague_eac.exe) gets the list players reported working (sen, MrBouza, Discord, Dec 2-4): start in the Wine desktop with Windows services first. Player-reported, unproven by Madeira. 0: no recommended list for Rocket League."},
+    # (jit-help) app/Madeira/JITSetup.swift.
+    "env.MADEIRA_JIT_HELP": {"category": "App & front end", "title": "Settings > JIT: Help with JIT", "kind": "bool", "default": "1",
+                "note": "Default on. A Help with JIT row under Settings > JIT opens an offline sheet with the plain setup and troubleshooting steps (guides/16-setup-and-jit-troubleshooting.md). 0: no row."},
+    # (gamejolt-library) app/Madeira/GameJoltLibrary.swift.
+    "env.MADEIRA_GAMEJOLT": {"category": "App & front end", "title": "Game Jolt: add a game by its link", "kind": "bool", "default": "1",
+                "note": "Default on. Settings > Game Jolt > Add a game: paste a Game Jolt link, Madeira downloads the game's Windows build and adds it under Other games (no sign-in, no credentials). 0: no Game Jolt page."},
     # (graphics-presets) app/Madeira/GraphicsPresets.swift.
     "env.MADEIRA_GRAPHICS_PRESETS": {"category": "App & front end", "title": "Game details > Display > Graphics: Game's own / Recommended / Faster", "kind": "bool", "default": "1",
                 "note": "[preset] / [preset-dump] Default on, only for games with a preset (Elden Ring first). The picker starts at Game's own, which changes nothing. A tier sets MetalFX and frame generation and only the listed keys in the game's own settings file (one .madeira-orig backup; Game's own puts it back). At launch the game's settings files are listed in the log. 0: no picker, no file writes, no dump."},
@@ -890,6 +956,16 @@ OVERLAY = {
                 "note": "[ctl-threshold] on (default): a stick zone can hold one extra action past a set point. 0: no row, nothing sent."},
     "env.MADEIRA_GYRO_BUTTONS": {"category": "Controllers", "title": "Gyro aim: more activation buttons and a touch Gyro button", "kind": "bool", "default": "1",
                 "note": "[ctl-gyro-button] on (default): RT, A, B, X, Y, L3, R3 and an on-screen Gyro button can turn gyro aim on. 0: new choices hidden; a saved new choice acts as Always."},
+    "env.MADEIRA_BUTTON_DRAG": {"category": "Windows, display & input", "title": "Touch controls: drag with a held button", "kind": "bool", "default": "0",
+                "note": "[ctl-button-drag] Off by default. 1: key and mouse buttons offer 'Drag moves the mouse': hold L or R and slide to drag with it pressed."},
+    "env.MADEIRA_BUTTON_SIZE_TOOLS": {"category": "Windows, display & input", "title": "Touch controls: typed size, same size as, duplicate", "kind": "bool", "default": "0",
+                "note": "[ctl-size-tools] Off by default. 1: the button panel adds Type size, Same size as and Duplicate under Size."},
+    "env.MADEIRA_LOOK_CLICK_SIDES": {"category": "Windows, display & input", "title": "Touch controls: Look zone sides click", "kind": "bool", "default": "0",
+                "note": "[ctl-look-sides] Off by default. 1: a Look zone can have left and right parts where a held finger presses that mouse button and then drags."},
+    "env.MADEIRA_SWIPE_COUNT": {"category": "Windows, display & input", "title": "Touch controls: swipe counts number keys", "kind": "bool", "default": "0",
+                "note": "[ctl-swipe-count] Off by default. 1: a Left/Right or Up/Down swipe zone can step number keys 1 to N back and forth (hotbars)."},
+    "env.MADEIRA_LAYOUT_MANAGER": {"category": "Windows, display & input", "title": "Touch controls: manage layouts outside a game", "kind": "bool", "default": "0",
+                "note": "[controls-layout] Off by default. 1: game page Touch layout row and Manage layouts (edit, copy, rename, delete without a game); a game on a custom layout starts with its current version."},
     "env.MADEIRA_BUTTON_LATCH": {"category": "Windows, display & input", "title": "Touch controls: latching buttons and a second action", "kind": "bool", "default": "1",
                 "note": "[ctl-latch] on (default): on-screen key/mouse buttons can latch and send a second key or button. 0: options hidden and ignored."},
     "env.MADEIRA_BUTTON_STYLE": {"category": "Windows, display & input", "title": "Touch controls: button opacity and colour", "kind": "bool", "default": "1",
@@ -1263,6 +1339,9 @@ OVERLAY = {
     "pool-pair-below": {"category": "Memory & JIT pool", "title": "Split JIT pool: a run below the window plus one above",
                 "kind": "bool", "default": "0",
                 "note": "Opt-in, with pool-split on: when no pair of runs above the 0x140000000 executable window beats the single run, region A is a free run below the window and region B the largest run above it, with the window inside the pool's hole (WINE_IOS_JIT_HOLE; ntdll never hands out those offsets). Used only when A + B beats the single pool by 64 MB or more; with pool-mid the run between can become region M; pool-low does nothing in this layout. Resident Evil Requiem 182 model: 352 + 272 MB instead of 352 MB. Unproven on device. Off by default; read at launch, the game's own file wins."},
+    "pool-pair-below-wins": {"category": "Memory & JIT pool", "title": "Split JIT pool: the pair below the window may beat a pair above",
+                "kind": "bool", "default": "0",
+                "note": "Opt-in, with pool-split = 1 and pool-pair-below = 1: the pair below the window (a run below it plus the largest run above it) is also tried when a pair of runs above the window was found, and is used when it is larger. Demon Slayer Hinokami Chronicles 215 (iPhone18,1): pair above 192 + 272 MB = 464 MB while a 304-336 MB run sat below the window, then [jit-pool] EXHAUSTED. Unproven on device. Off by default; read at launch, the game's own file wins."},
     "pool-mid": {"category": "Memory & JIT pool", "title": "Split JIT pool: use the free run between the regions",
                 "kind": "bool", "default": "0",
                 "note": "With pool-split on: when another mapping sits between the pool's two regions and leaves a "
@@ -1847,6 +1926,12 @@ OVERLAY = {
              "note": "Exported as DXMT_CONFIG with the options joined by ';', a library game's own dxmt options after these: "
                      "e.g. d3d11.mipClampBC=1;d3d11.preferredMaxFrameRate=30. DXMT reads at most 259 characters of it, "
                      "and nothing at all from a longer value (ml1255)."},
+    "gl-backend": {"title": "OpenGL backend (desktop OpenGL for wined3d and OpenGL games; WineMetalGL is experimental)", "kind": "choice",
+             "note": "Unset: zink when the bundle has gl/libOSMesa.dylib, else gles. zink: desktop OpenGL 3.3-4.x on Mesa Zink + MoltenVK. "
+                     "wmgl: desktop OpenGL through WineMetalGL (OpenGL on Metal, no Vulkan layer; gl/libwinemetalgl.dylib, iOS 26; "
+                     "experimental, opt-in; WineMetalGL is LGPL-3.0-or-later, backend by BOR1NG / aaf2tbz, PR #8). gles: Apple's OpenGL ES 3.0. "
+                     "The driver falls back to gles by itself if zink or wmgl cannot start. MADEIRA_GL_BACKEND in the environment wins.",
+             "choices": [("", "Default"), ("zink", "Zink (Mesa)"), ("wmgl", "WineMetalGL (experimental)"), ("gles", "OpenGL ES")]},
     "metalfx-upscale": {"title": "MetalFX upscaling factor", "kind": "choice",
              "note": "Scales the presented picture with Apple's MetalFX spatial scaler (Direct3D 11 and 12). Usually set per game in Game details > Display.",
              "choices": [("", "Off"), ("1.5", "1.5x"), ("2", "2x")]},
@@ -1884,6 +1969,9 @@ TEST_DEFAULTS = {
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
+    "env.MADEIRA_FREE_ORIGIN32": ("1", "safe", "steam:7670 exe:Bioshock.exe"),   # 218: free-origin32, log only
+    "env.MADEIRA_WR_STRIP_NOEXEC": ("1", "risky: retries a refused page protection without execute", "steam:292120 exe:ffxiiiimg.exe"),   # 219
+    "env.MADEIRA_SCM_WOW64_NATIVE": ("1", "risky: 32-bit programs start the 64-bit service manager", "exe:fifa.exe exe:fut12go.exe steam:223670 exe:F1_2013.exe steam:17410 exe:MirrorsEdge.exe"),   # 219
     "env.MADEIRA_INT2D_LOG": ("1", "safe", _BO3),                                 # batch 3: step 22
     "env.MADEIRA_FFS_WALK_TRACE": ("1", "safe", _OW),                             # batch 3: step 76
     "env.MADEIRA_GUEST_REGMEM": ("1", "safe", _RE9),                              # batch 3: steps 78 + 87 (rev 2)
@@ -1919,6 +2007,29 @@ OVERLAY.setdefault("env.MADEIRA_TLS_ALERT_TRACE", {"category": "Debugging / logs
                    "note": "[tls-alert] Log only, off by default. 1: one line per TLS alert record sent or received (level and description of a plaintext alert, only the length of an encrypted one; no payload). 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_IMAGE_TAIL_PAGE", {"category": "Memory & JIT pool", "title": "Map the missing last page of a shifted image", "kind": "bool", "default": "0",
                    "note": "[image-tail] (aau-image-tail-page) Off by default; A.A.U. Black Site's own config only. 1: after a data-align shift, if the last 16 KB page of the image copy is not mapped, map it zero-filled and read-only. 0 / unset: off."})
+# (build 213) switches of the nine 213 fixes: every one OFF by default.
+OVERLAY["env.MADEIRA_MSIEXEC64"] = {"category": 'Steam & Dock', "title": 'Show the 64-bit msiexec.exe', "kind": 'bool', "default": '0',
+                   "note": "[msiexec64-bundle] Off by default; s&box's own config. 1: the bundle's ARM64EC msiexec.exe is linked into system32 and sysx64 (only that program, not the other extras), so a 64-bit Windows Installer package can start its custom action server. 0 / unset: off."}
+OVERLAY["env.MADEIRA_MSI_CA_WAIT_PROC"] = {"category": 'Wine libraries', "title": 'Installer: stop waiting for a custom action server that ended', "kind": 'bool', "default": '0',
+                   "note": "[msi-ca-wait] Off by default; s&box's own config. 1: Windows Installer custom actions stop waiting when their server program ends before it connects (the action fails) instead of waiting forever. 0 / unset: off."}
+OVERLAY["env.MADEIRA_DXMT_LAYER_BGR10"] = {"category": 'Direct3D 9/10/11 (DXMT)', "title": '10-bit games: show the layer directly', "kind": 'bool', "default": '0',
+                   "note": '[dxmt-layer-bgr10a2] Off by default (Alloy by Flake, GPL-3.0). 1: a 10-bit (R10G10B10A2) back buffer gets a BGR10A2 layer, which macOS shows without compositing it each frame. Whether iOS gains from it is unproven. 0 / unset: off.'}
+OVERLAY["env.MADEIRA_DXMT_MAX_FRAME_LATENCY"] = {"category": 'Direct3D 9/10/11 (DXMT)', "title": 'Frames queued ahead of the GPU (1 to 16)', "kind": 'text', "default": '',
+                   "note": "[dxmt-max-frame-latency] Off by default (Alloy by Flake, GPL-3.0). A number from 1 to 16 replaces how many frames the CPU may queue ahead of the GPU (the game's own value, 3 unless it asks otherwise). Fewer: less input delay and less memory in flight, maybe a lower frame rate. Try 2, then 1. Empty / 0: off."}
+OVERLAY["env.MADEIRA_FEX_CODE_READ_SAFE"] = {"category": 'x86 emulation (FEX)', "title": 'Emulator: code another thread locks while it is read', "kind": 'bool', "default": '0',
+                   "note": '[fex-code-read-safe] Off by default (MetalSharp FEX 0150, MIT). 1: a page of game code that another thread locks while the emulator translates it counts as not executable, so the game gets the execute fault a CPU would give. For protections that decrypt code as it runs (Arxan). 0 / unset: off.'}
+OVERLAY["env.MADEIRA_EC_CTX_KEEP_NATIVE"] = {"category": 'Wine core (ntdll)', "title": "Keep a thread's native registers when its context is written back", "kind": 'bool', "default": '0',
+                   "note": '[ec-ctx-keep-native] Off by default (MetalSharp-Wine 0367, AGPL). 1: SetThreadContext on another thread keeps the registers the emulator needs, for games that suspend a thread, read its context and write it back. 0 / unset: off.'}
+OVERLAY["env.MADEIRA_UNWIND_SELFLOOP"] = {"category": 'Wine core (ntdll)', "title": 'Stop a stack walk that returns to itself', "kind": 'bool', "default": '0',
+                   "note": '[unwind-selfloop] Off by default (MetalSharp-Wine 0358, AGPL). 1: an ARM64 stack walk ends at a leaf function that returns to itself instead of looping forever. 0 / unset: off.'}
+OVERLAY["env.MADEIRA_NET_CONNECTION_COST"] = {"category": 'Wine libraries', "title": "Network: answer 'unmetered' for the connection cost", "kind": 'bool', "default": '0',
+                   "note": '[net-connection-cost] Off by default (MetalSharp-Wine 0362, AGPL). 1: IConnectionProfile::GetConnectionCost answers Unrestricted instead of failing, for Unity and .NET games that ask whether the network is metered (VRChat). 0 / unset: off.'}
+OVERLAY["env.MADEIRA_LAYOUT_SHARE"] = {"category": 'App & front end', "title": 'Controller Layouts: share and download layouts', "kind": 'bool', "default": '0',
+                   "note": '[layout-share] Off by default. 1: the game page shows Controller Layouts (share your touch controls and controller settings, use community ones). With the Settings > Controllers page on, its toggle decides unless this line is set. 0: off.'}
+OVERLAY["env.MADEIRA_STEAM_MULTI_ACCOUNT"] = {"category": "Steam & Dock", "title": "Several Steam accounts", "kind": "bool", "default": "0",
+                   "note": "[steam-multi-account] Off by default. 1: more than one Steam account can stay signed in, and a game only another saved account owns shows under that account. The Settings > Steam toggle (shown while signed in) sets the same thing; this line wins over the toggle. 0 / unset: off."}
+OVERLAY["env.MADEIRA_CONTROLLERS_TAB"] = {"category": 'App & front end', "title": 'Settings > Controllers page', "kind": 'bool', "default": '0',
+                   "note": '[controllers-tab] Off by default. 1: Settings shows a Controllers page (connected controllers, which player each is, swap players, player lights, community layouts toggle). 0 / unset: hidden.'}
 OVERLAY.setdefault("env.MADEIRA_ILLEGAL_OWNER", {"category": "Memory & JIT pool", "title": "Trace: who owns the memory of an illegal instruction", "kind": "bool", "default": "0",
                    "note": "[illegal-owner] 1: on a c000001d, names the JIT-pool copy that holds the pc (log only, first 6). Test builds turn it on for Roblox Studio. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_VA_OCCUPANT_TRACE", {"category": "Memory & JIT pool", "title": "Trace: what fills the memory map", "kind": "bool", "default": "0",
@@ -1962,8 +2073,37 @@ OVERLAY["env.MADEIRA_WINSXS_X64_COMCTL"].update({"category": "App & front end", 
 OVERLAY.setdefault("env.MADEIRA_WINSXS_COMCTL_NATIVE", {})
 OVERLAY["env.MADEIRA_WINSXS_COMCTL_NATIVE"].update({"category": "App & front end", "title": "Common-Controls 6.0 in Steam sessions: off line", "kind": "bool", "default": "1",
                    "note": "(comctl-v6-native-target) Only matters with env.MADEIRA_WINSXS_X64_COMCTL = 1. 0: a session that starts as a native ARM64 program (Steam) gets no 64-bit Common-Controls 6.0 entry, as in 184."})
-OVERLAY.setdefault("env.MADEIRA_LOG_OUTBOX", {"category": "App & front end", "title": "Send logs to the Madeira team", "kind": "bool", "default": "0",
-                   "note": "(log-outbox) On in internal test builds, off in public builds. 1: crash reports, Get Help reports and logs after a crash are saved and uploaded until the server has them. 0: off."})
+OVERLAY.setdefault("env.MADEIRA_LOG_OUTBOX", {"category": "App & front end", "title": "Send logs to the Madeira team", "kind": "bool", "default": "1",
+                   "note": "(log-outbox, log-every-run) On. Crash reports, Get Help reports and game logs are saved and uploaded until the server has them, unless Settings > Logs > Send crash reports is off. 0: off."})
+# (build 215) switches of the items brought back from the old line 185-198.
+OVERLAY['env.MADEIRA_GEN_STORE'] = {'category': 'Wine core (ntdll)', 'title': 'Wine/FEX: one decoder for every store into JIT pages', 'kind': 'bool', 'default': '1', 'note': '[gen-store] On by default, as in builds 185-198. 0: off.'}
+OVERLAY['env.MADEIRA_FEX_REPNE_BSF'] = {'category': 'x86 emulation (FEX)', 'title': 'FEX: BSF/BSR with a REPNE prefix (SecuROM)', 'kind': 'bool', 'default': '1', 'note': '[repne-bsf] On by default, as in builds 185-198. 0: off.'}
+OVERLAY['env.MADEIRA_FEX_PARTIAL_SIZE'] = {'category': 'x86 emulation (FEX)', 'title': 'FEX: report a fetch fault at the first unreadable byte', 'kind': 'bool', 'default': '1', 'note': '[partial-size] On by default, as in builds 185-198. 0: off.'}
+OVERLAY['env.MADEIRA_FEX_EXEC_TRACK'] = {'category': 'x86 emulation (FEX)', 'title': 'FEX: re-check executable memory when a fetch is refused', 'kind': 'bool', 'default': '0', 'note': "[exec-track] Off by default. 1 in a game's own config (written for Black Ops III)."}
+OVERLAY['env.MADEIRA_VK_BC_DECODE'] = {'category': 'Vulkan routes', 'title': 'Vulkan: decode BC textures on GPUs without BC', 'kind': 'bool', 'default': '1', 'note': '[vk-bc-emul] On by default, as in builds 185-198; only acts on a GPU without BC sampling. 0: off.'}
+OVERLAY['env.MADEIRA_VK_BC_SHADOW_MB'] = {'category': 'Vulkan routes', 'title': 'Vulkan BC decode: memory cap (MB)', 'kind': 'text', 'default': '', 'note': '[vk-bc-emul] Cap for the decoded copies, in MB. Empty: built-in cap.'}
+OVERLAY['env.MADEIRA_VK_GPU_CARD'] = {'category': 'Vulkan routes', 'title': 'Vulkan reports the graphics card the game sees', 'kind': 'bool', 'default': '0', 'note': "[vk-gpu-card] Off by default. 1 in a game's own config (written for Detroit: Become Human)."}
+OVERLAY['env.MADEIRA_VULKAN_AARCH64'] = {'category': 'Vulkan routes', 'title': 'Vulkan for native ARM64 programs', 'kind': 'bool', 'default': '1', 'note': '[vulkan] On by default, as in builds 185-198. 0: no ARM64 Vulkan DLLs.'}
+OVERLAY['env.MADEIRA_FPS_STALL'] = {'category': 'App & front end', 'title': 'FPS overlay: show STALL when the game stops presenting', 'kind': 'bool', 'default': '1', 'note': '[fps-stall] On by default, as in builds 187-198. 0: off.'}
+OVERLAY['env.MADEIRA_SHORT_MAP_ALIAS'] = {'category': 'Memory & JIT pool', 'title': 'Lower JIT alias address when the device map is short', 'kind': 'bool', 'default': '0', 'note': '[short-map-rw-alias] Off by default. 1: on.'}
+OVERLAY['env.MADEIRA_KK_BG_COMPILE'] = {'category': 'Vulkan routes', 'title': 'KosmicKrisp: compile pipelines in the background', 'kind': 'bool', 'default': '0', 'note': "[kk-bg-compile] Off by default. 1 in a game's own config; needs MADEIRA_KK_METAL_ARCHIVE = 1."}
+OVERLAY['env.MADEIRA_KK_BG_COMPILE_THREADS'] = {'category': 'Vulkan routes', 'title': 'KosmicKrisp background compile: threads', 'kind': 'text', 'default': '', 'note': '[kk-bg-compile] 1 to 16. Empty: 4.'}
+OVERLAY['env.MADEIRA_KK_SERIALIZED_BATCH'] = {'category': 'Vulkan routes', 'title': 'KosmicKrisp: faster tessellation shader build', 'kind': 'bool', 'default': '1', 'note': '[kk-serialized-batch] On by default, as in builds 189-198. 0: off.'}
+OVERLAY['env.MADEIRA_FPS_COUNT_VK'] = {'category': 'App & front end', 'title': 'FPS overlay: count Vulkan frames', 'kind': 'bool', 'default': '1', 'note': '[fps-count-vk] On by default. 0: Vulkan frames are not counted.'}
+OVERLAY['env.MADEIRA_GL_PICKER'] = {'category': 'App & front end', 'title': 'Settings: OpenGL backend picker', 'kind': 'bool', 'default': '1', 'note': '[wmgl] On by default. 0: hides the picker. The default backend is unchanged.'}
+OVERLAY['d3d9.supportDFFormats'] = {'category': 'Direct3D 9/10/11 (DXMT)', 'title': 'D3D9: advertise DF24/DF16 depth formats', 'kind': 'bool', 'default': '1', 'note': '[d3d9-support-df-formats] True by default (unchanged behaviour). False: not advertised.'}
+OVERLAY['env.MADEIRA_LINUX_DEFAULT'] = {'category': 'App & front end', 'title': 'Rocket League starts on Wine Linux by default', 'kind': 'bool', 'default': '1',
+                   'note': '[linux-default] On by default (Epic Rocket League only). 0: no game starts on Wine Linux unless its Engine choice says so.'}
+OVERLAY["env.MADEIRA_FUTEX_FASTPATH"] = {"category": "Wine libraries", "title": "Faster WakeByAddress with no waiters", "kind": "bool", "default": "0",
+    "note": "[upstream683-futex-fastpath] Off by default. 1 in a game's own config: a wake with no waiter skips the lock."}
+OVERLAY["env.MADEIRA_EXE_WINDOW_CARVE"] = {"category": "Memory", "title": "Keep the window above the JIT pool for a big exe", "kind": "bool", "default": "0",
+    "note": "[exe-window-carve] Off by default. For a large game .exe that can only load at 0x140000000."}
+for _key, _value, _risk, _games in (
+        ("env.MADEIRA_CPU_COUNT_RANDOM", "1", "queued fix: RtlGenRandom with a CPU count override", "exe:ForzaHorizon5.exe steam:1551360"),
+        ("env.MADEIRA_EXE_WINDOW_CARVE", "1", "risky: JIT pool address layout", "exe:LEGOBatmanLotDK-Win64-Shipping.exe"),
+        ("env.MADEIRA_DRAG_PREMOVE_MS", "50", "queued fix: drag starts, cause unproven", "exe:Balatro.exe steam:2379780"),
+        ("env.MADEIRA_D3D9_DESKTOP_MODE", "1", "queued fix: fullscreen at the desktop size", "exe:BattlefrontII.exe steam:6060")):
+    OVERLAY.setdefault(_key, {}).update({"testDefault": _value, "testRisk": _risk, "testGames": _games})
 OVERLAY.setdefault("env.MADEIRA_TEST_DEFAULTS", {"category": "App & front end", "title": "Test build: queued fixes start on", "kind": "bool", "default": "1",
                    "note": "(test-defaults) Only in internal test builds (Info.plist MadeiraTestBuild = 1): the switches the build notes list start ON unless a config line sets them. 0: a test build reads the public defaults. Public builds: no effect."})
 OVERLAY.setdefault("env.MADEIRA_MANIFEST_KEEP", {"category": "Steam & Dock", "title": "Keep games whose Steam record cannot be read", "kind": "bool", "default": "0",
@@ -1988,6 +2128,19 @@ OVERLAY.setdefault("env.MADEIRA_PASS_MERGE_COMPUTE", {"category": "Graphics (DXM
     "note": "pass-merge-compute-1: one Metal encoder for compute passes that follow each other. Off by default.", "sources": ["dxmt/src/dxmt/dxmt_context.cpp"]})
 OVERLAY.setdefault("env.MADEIRA_DXMT_RG32_APPLE9", {"category": "Graphics (DXMT)", "title": "RG32 texture atomics only on Apple9 and newer", "kind": "bool", "default": "0",
     "note": "dxmt-rg32-atomic-apple9: for A15/A16 iPhones. Off by default.", "sources": ["dxmt/src/dxmt/dxmt_format.cpp"]})
+# (218) read from the environment in Swift or from the game's config text, which the scan does not see.
+OVERLAY.setdefault("env.MADEIRA_POOL_RX_RETRY", {"category": "Memory & JIT pool", "title": "Ask once more for executable memory", "kind": "bool", "default": "0",
+    "note": "(pool-rx-retry) Off by default, not device-tested. 1: one more request for the JIT pool when the first is refused.", "sources": ["app/Madeira/StikJITHelper.swift"]})
+OVERLAY.setdefault("env.MADEIRA_EPIC_PROGRAM", {"category": "App & front end", "title": "Epic game: program to start instead", "kind": "text", "default": "",
+    "note": "(epic-program-1) Off by default. In an Epic game's own config: a .exe in the game's folder to start instead of the one Epic names.", "sources": ["app/Madeira/Library.swift"]})
+OVERLAY.setdefault("env.MADEIRA_WR_STRIP_NOEXEC", {"category": "Exceptions & threads", "title": "32-bit write heal without execute", "kind": "bool", "default": "0",
+    "note": "(wr-strip-noexec) Off by default. 1: when iOS refuses read/write/execute on a mixed host page that never allowed execute, retry with read/write.", "sources": ["build/ntdll-unix/signal_arm64_ios.c"]})
+OVERLAY.setdefault("env.MADEIRA_SCM_WOW64_NATIVE", {"category": "Wine libraries", "title": "32-bit programs: start the 64-bit service manager", "kind": "bool", "default": "0",
+    "note": "(scm-wow64-native) Off by default. 1: a 32-bit program that needs the service manager starts the 64-bit services.exe.", "sources": ["wine/dlls/sechost/service.c"]})
+OVERLAY.setdefault("env.MADEIRA_LINUX_NOEAC", {"category": "App & front end", "title": "Wine Linux: Rocket League without anti-cheat", "kind": "bool", "default": "0",
+    "note": "(linux-noeac) Off by default. 1: start without Easy Anti-Cheat, offline modes only.", "sources": ["app/Madeira/ContentView.swift"]})
+OVERLAY.setdefault("env.MADEIRA_LINUX_RAM_BUDGET", {"category": "App & front end", "title": "Wine Linux: memory budget", "kind": "text", "default": "",
+    "note": "(linux-ram-budget) Off by default. auto, or a number of MiB.", "sources": ["app/Madeira/ObeliskLinux.swift"]})
 for _k, _t in TEST_DEFAULTS.items():
     OVERLAY.setdefault(_k, {}).update({"testDefault": _t[0], "testRisk": _t[1], **({"testGames": _t[2]} if len(_t) > 2 else {})})
 

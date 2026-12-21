@@ -194,7 +194,7 @@ require(enable_jit.count("launchAfterJITEnded(started: false)") == 2 and enable_
         "every way Enable JIT ends settles the waiting game")
 play = function(content, "private func launchLibraryEntry(")
 require("guard jitReadyForLaunch(inLibrary: true, entry: entry.id, then: { startLibraryEntry(entry) }) else { return }" in play
-        and play.index("cloudClear(") < play.index("jitReadyForLaunch(")
+        and play.index("cloudClear(") < play.index("jitReadyForLaunch(inLibrary: true, entry: entry.id, then: { startLibraryEntry(entry) })")
         and "then: { startDock(game, compactPool: compactPool, profile: profile) }) else { return }" in content,
         "Play and Dock starts continue after JIT without repeating the checks already passed")
 

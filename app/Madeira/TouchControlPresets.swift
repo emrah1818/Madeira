@@ -84,6 +84,19 @@ struct GestureZone: Codable, Identifiable, Equatable {
     func contains(_ p: CGPoint, in size: CGSize) -> Bool { rect(in: size).contains(p) }
     /// Locked in place: the editor selects it but will not move or resize it.
     var locked: Bool?
+    /// (look-click-sides) Look zones: the left / right part of the zone, as a fraction of its
+    /// width, where a held finger presses the left / right mouse button and then drags with it.
+    /// nil or 0 = off; old layouts decode. env.MADEIRA_LOOK_CLICK_SIDES = 1 honours them.
+    var leftClickSide: Double?
+    var rightClickSide: Double?
+    /// (look-click-sides) A quick tap in a side clicks that button once. nil = off.
+    var sideTapClicks: Bool?
+    /// (swipe-count) Swipe zones (Left/Right or Up/Down): each swipe steps a number 1...countTo
+    /// and presses that number key (10 = the 0 key), like scrolling a hotbar. nil = off.
+    /// env.MADEIRA_SWIPE_COUNT = 1 honours it.
+    var countTo: Int?
+    /// (swipe-count) Past the last number go back to 1 (and below 1 to the last). nil = stop at the ends.
+    var countWrap: Bool?
 
     func rect(in size: CGSize) -> CGRect {
         CGRect(x: x * size.width, y: y * size.height, width: w * size.width, height: h * size.height)
@@ -847,6 +860,213 @@ struct ControlLayoutMenu: View {
         case .create:
             if presets.createLayout() { didChoose?(true) }
         case nil: break
+        }
+    }
+}
+
+// MARK: - (layout-manager) Touch layouts outside a game
+//
+// Sambecat's Discord suggestion (Dec 8 2026): reuse a layout on another game without the
+// jank, rename layouts, and set them up without being in a game. Everything here is behind
+// env.MADEIRA_LAYOUT_MANAGER = 1 (madeira.cfg, off by default):
+//  - the game page's While playing section gets a "Touch layout" row (pick a layout for this
+//    game before it starts) and "Manage layouts" (this sheet);
+//  - a game whose controls came from a custom layout loads that layout's CURRENT buttons and
+//    zones when it starts (Library.swift), so an edit made anywhere reaches every game using it;
+//  - Edit opens the usual controls editor over a dark screen, outside any game.
+
+extension ControlPresetsModel {
+    static var managerEnabled: Bool { enabled && MadeiraConfig.flag("MADEIRA_LAYOUT_MANAGER", fallback: false) }
+
+    /// Copy a layout as a new custom one without touching the on-screen controls.
+    @discardableResult func copyQuietly(_ id: String) -> String? {
+        guard !readOnly, let p = store.preset(id) else { return nil }
+        var s = store
+        guard case .created(let newID) = s.save(name: s.copyName(of: p.name),
+                                                controls: ControlPresetStore.layout(of: p, screen: Self.currentScreen()),
+                                                zones: ControlPresetStore.zones(of: p)) else { return nil }
+        store = s
+        persist()
+        log("copied layout (manager)")
+        return newID
+    }
+
+    /// An empty custom layout, without touching the on-screen controls.
+    func createQuietly() -> String? {
+        guard !readOnly else { return nil }
+        var s = store
+        guard case .created(let id) = s.save(name: s.nextCustomName(), controls: []) else { return nil }
+        store = s
+        persist()
+        log("created custom layout (manager)")
+        return id
+    }
+}
+
+/// Editing a custom layout outside a game: the on-screen controls are put aside, the layout
+/// is loaded into the editor, and when Done ends the edit (TouchControlsModel.editing) the
+/// edit is written to the layout (editingEnded) and the old controls come back.
+enum OfflineLayoutEdit {
+    private static var saved: (controls: [TouchControl], zones: [GestureZone], layout: String?, visible: Bool)?
+
+    static func start(_ id: String) {
+        let presets = ControlPresetsModel.shared
+        let library = LibraryModel.shared
+        guard ControlPresetsModel.managerEnabled, !presets.readOnly, saved == nil,
+              !ControlPresetStore.isBuiltIn(id), presets.store.preset(id) != nil,
+              library.current == nil, library.preparing == nil else { return }
+        let m = TouchControlsModel.shared
+        saved = (m.controls, GestureZonesModel.shared.zones, m.layoutID, m.visible)
+        presets.load(id, screen: ControlPresetsModel.currentScreen(), reason: "offline-edit")
+        m.offlineEdit = true
+        m.visible = true
+        TouchControlsHost.attach()
+        m.editing = true
+        fputs("[controls-layout] offline edit start\n", stderr)
+    }
+
+    /// Called once the edit has been written back.
+    static func finish() {
+        guard let s = saved else { return }
+        saved = nil
+        let m = TouchControlsModel.shared
+        m.selected = nil
+        m.controls = s.controls
+        GestureZonesModel.shared.selected = nil
+        GestureZonesModel.shared.zones = s.zones
+        m.layoutID = s.layout
+        m.visible = s.visible
+        m.offlineEdit = false
+        fputs("[controls-layout] offline edit done\n", stderr)
+    }
+}
+
+/// The game page's "Touch layout" row: which saved layout this game starts with.
+struct GameTouchLayoutRow: View {
+    @Binding var entry: LibraryEntry
+    let save: () -> Void
+    @ObservedObject private var presets = ControlPresetsModel.shared
+    @State private var manage = false
+
+    var body: some View {
+        Group {
+            Menu {
+                ForEach(presets.available) { p in
+                    Button { use(p) } label: {
+                        if entry.controlLayout == p.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    }
+                }
+            } label: {
+                LabeledContent("Touch layout") {
+                    Text(presets.store.preset(entry.controlLayout ?? "")?.name ?? (entry.controls?.isEmpty == false ? "This game's own" : "None"))
+                }
+            }
+            Button("Manage layouts", systemImage: "square.stack.3d.up") { manage = true }
+        }
+        .sheet(isPresented: $manage) {
+            TouchLayoutsManager(currentForGame: entry.controlLayout) { p in use(p) }
+        }
+    }
+
+    private func use(_ p: ControlPreset) {
+        entry.controlLayout = p.id
+        entry.controls = ControlPresetStore.layout(of: p, screen: ControlPresetsModel.currentScreen())
+        entry.zones = ControlPresetStore.zones(of: p)
+        entry.touchControls = true
+        save()
+        fputs("[controls-layout] game uses layout=\(ControlPresetStore.isBuiltIn(p.id) ? p.id : "custom")\n", stderr)
+    }
+}
+
+/// Every layout: use it for this game, edit, copy, rename, delete. No game needs to run.
+struct TouchLayoutsManager: View {
+    var currentForGame: String?
+    var useForGame: ((ControlPreset) -> Void)?
+    @ObservedObject private var presets = ControlPresetsModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var renaming: ControlPreset?
+    @State private var renameText = ""
+    @State private var problem: String?
+    @State private var confirmDelete: ControlPreset?
+
+    init(currentForGame: String? = nil, useForGame: ((ControlPreset) -> Void)? = nil) {
+        self.currentForGame = currentForGame
+        self.useForGame = useForGame
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(presets.available) { p in row(p) }
+                } footer: {
+                    Text("Layouts belong to the app, not to one game. Edit one here and every game that uses it gets the change the next time it starts.")
+                }
+                if !presets.readOnly {
+                    Section {
+                        Button("New layout", systemImage: "plus") {
+                            if let id = presets.createQuietly() { OfflineLayoutEdit.start(id) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Touch Layouts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .alert("Rename layout", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") {
+                guard let p = renaming else { return }
+                renaming = nil
+                switch presets.rename(p.id, to: renameText) {
+                case .renamed: break
+                case .refusedTaken: problem = "Another layout already has that name."
+                case .refusedEmpty: problem = "A layout needs a name."
+                case .refusedBuiltIn: problem = "Built-in layouts keep their names. Copy it first."
+                }
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+        .alert("Could not rename", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) { problem = nil }
+        } message: { Text(problem ?? "") }
+        .alert("Delete \u{201C}\(confirmDelete?.name ?? "")\u{201D}?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let p = confirmDelete { presets.delete(p.id) }
+                confirmDelete = nil
+            }
+            Button("Cancel", role: .cancel) { confirmDelete = nil }
+        } message: { Text("Games that use it keep their own copy of its buttons.") }
+    }
+
+    private func row(_ p: ControlPreset) -> some View {
+        let builtIn = ControlPresetStore.isBuiltIn(p.id)
+        return Menu {
+            if let useForGame {
+                Button("Use for this game", systemImage: "checkmark.circle") { useForGame(p) }
+            }
+            if !builtIn {
+                Button("Edit", systemImage: "slider.horizontal.3") { OfflineLayoutEdit.start(p.id) }
+            }
+            if !presets.readOnly {
+                Button("Copy", systemImage: "plus.square.on.square") { presets.copyQuietly(p.id) }
+            }
+            if !builtIn, !presets.readOnly {
+                Button("Rename\u{2026}", systemImage: "pencil") { renameText = p.name; renaming = p }
+                Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = p }
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).foregroundStyle(Color.primary)
+                    Text(builtIn ? "Built-in" : "\(p.controls.count) buttons, \(p.zones?.count ?? 0) zones")
+                        .font(.caption).foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                if currentForGame == p.id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+            }
+            .contentShape(Rectangle())
         }
     }
 }

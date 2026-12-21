@@ -191,13 +191,6 @@ final class JITCoordinator: ObservableObject {
     /// The port the JIT helper connects to on the device (the helper's "Timed out connecting to 10.7.0.1:49152").
     private static let jitPort: UInt16 = 49152
     @Published var showSetup = false
-    /// Settings › JIT › Enable JIT when Madeira opens (on by default): with Built-in
-    /// StikJIT set up and the device reachable, Madeira enables JIT by itself at launch
-    /// and when it comes back to the foreground, so Enable JIT need not be tapped first.
-    static let autoEnableKey = "madeiraJITOnLaunch"
-    @Published var autoEnableOnLaunch: Bool {
-        didSet { UserDefaults.standard.set(autoEnableOnLaunch, forKey: Self.autoEnableKey) }
-    }
     @Published private(set) var busy = false
     @Published private(set) var status: String?
     @Published private(set) var error: String?
@@ -208,7 +201,6 @@ final class JITCoordinator: ObservableObject {
     private init() {
         method = UserDefaults.standard.string(forKey: "madeiraJITMethod")
             .flatMap(JITMethod.init(rawValue:)) ?? .automatic
-        autoEnableOnLaunch = UserDefaults.standard.object(forKey: Self.autoEnableKey) as? Bool ?? true
     }
 
     var resolvedMethod: JITMethod {
@@ -268,27 +260,11 @@ final class JITCoordinator: ObservableObject {
     /// the usual explanation. `proceed`'s argument: the shortcut ran.
     private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
         let vpnWasUp = LoopbackProbe.vpnInterfaceUp
-        let ownLoopback = WireGuardLoopback.ensure()
         LoopbackProbe.check { [weak self] probe in
-            LogStore.shared.log(String(format: "[jit-loopback] %@ in %.0f ms (vpn-interface=%d, wg-loopback=%d, %@)",
+            LogStore.shared.log(String(format: "[jit-loopback] %@ in %.0f ms (vpn-interface=%d, %@)",
                                        probe.reachable ? "reachable" : "unreachable", probe.milliseconds,
-                                       vpnWasUp ? 1 : 0, ownLoopback ? 1 : 0, probe.detail))
+                                       vpnWasUp ? 1 : 0, probe.detail))
             self?.loopbackAnswered = probe.reachable
-            // The WireGuard Loopback profile is connected and Madeira answers it, but
-            // the tunnel's session may still be with an earlier peer (Madeira before a
-            // restart, siboot): WireGuard starts a new handshake within about 5 s.
-            if !probe.reachable, ownLoopback, vpnWasUp {
-                self?.status = L("Connecting the WireGuard Loopback…")
-                let waitStart = CFAbsoluteTimeGetCurrent()
-                LoopbackProbe.waitUntilReachable(within: 12) { [weak self] probe in
-                    LogStore.shared.log(String(format: "[jit-loopback] through Madeira's WireGuard loopback: %@ after %.1f s (%@)",
-                                               probe.reachable ? "reachable" : "unreachable",
-                                               CFAbsoluteTimeGetCurrent() - waitStart, probe.detail))
-                    self?.loopbackAnswered = probe.reachable
-                    proceed(false)
-                }
-                return
-            }
             guard let self, !probe.reachable, JITNetworkShortcut.shared.enabled else { proceed(false); return }
             status = "Running the \(JITNetworkShortcut.name) shortcut…"
             JITNetworkShortcut.shared.start { [weak self] outcome in
@@ -452,12 +428,9 @@ final class JITCoordinator: ObservableObject {
         status = L("Starting Madeira's JIT helper…")
         var readinessTimer: Timer?
         var readinessFinished = false
-        var enableRequest = MadeiraJITRequest.enable(targetPID: getpid(), pairingData: pairing,
-                                                     scriptBase64: script.base64EncodedString())
-        // The debugger stops Madeira while it attaches: the helper answers the tunnel.
-        enableRequest.wgPeer = WireGuardLoopback.handOff()
         MadeiraBuiltInJIT.send(
-            enableRequest,
+            .enable(targetPID: getpid(), pairingData: pairing,
+                    scriptBase64: script.base64EncodedString()),
             started: { [weak self] in
                 self?.status = L("Waiting for Madeira's JIT helper to attach…")
                 readinessTimer = StikJITHelper.waitForDebugger { [weak self] result in
@@ -475,10 +448,6 @@ final class JITCoordinator: ObservableObject {
                 }
             },
             completion: { [weak self] result in
-                // The helper has ended and let go of the tunnel's port.
-                if enableRequest.wgPeer != nil {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { WireGuardLoopback.ensure() }
-                }
                 switch result {
                 case .success(let response):
                     self?.txmPresent = response.txmPresent
@@ -723,13 +692,10 @@ struct JITSettingsSection: View {
             }
             Toggle("\(JITNetworkShortcut.name) shortcut", isOn: $shortcut.enabled)
                 .padToggle("jit-shortcut", $shortcut.enabled)
-            Toggle("Enable JIT when Madeira opens", isOn: $coordinator.autoEnableOnLaunch)
-                .padToggle("jit-auto-enable", $coordinator.autoEnableOnLaunch)
 
         } header: {
             Text("JIT")
         } footer: {
-            Text("Enable JIT when Madeira opens: with Built-in StikJIT set up and WireGuard or LocalDevVPN connected, JIT comes on by itself when Madeira starts or returns to the foreground.")
             Text("When LocalDevVPN can't reach this device, Enable JIT runs your \(JITNetworkShortcut.name) shortcut: it turns Cellular Data off when there's no Wi-Fi and connects LocalDevVPN, then puts both back once the game has started. Each run opens Shortcuts for a moment.")
         }
     }

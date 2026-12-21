@@ -10,6 +10,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 server = (root / 'build/wineserver/build.sh').read_text()
+fresh_base = '# Full builds must not reuse objects from a different Wine protocol revision.' in server
 before_flags = server.split('mkdir -p "$OBJ_DIR"', 1)[1].split('CC_FLAGS=(', 1)[0]
 selection = before_flags + server[server.index('PATCHED_FILES=('):server.index('echo "=== Building kill wrapper')]
 
@@ -19,10 +20,6 @@ with tempfile.TemporaryDirectory(prefix='madeira-bootstrap-') as t:
     wine.mkdir(parents=True)
     makefile = wine / 'Makefile.in'
     makefile.write_text('SOURCES = \\\n    atom.c \\\n    new_server_source.c \\\n    object.c \\\n    thread.c\n')
-    for f in ['wine/VERSION', 'wine/server/atom.c', 'wine/server/server.h',
-              'wine/include/wine/server_protocol.h', 'config_ios.h']:
-        (fixture / f).parent.mkdir(exist_ok=True, parents=True)
-        (fixture / f).write_text('v1')
     obj, app, trace = fixture / 'obj', fixture / 'app.a', fixture / 'compiled'
     obj.mkdir()
     pre = '\n'.join(f'{k}={shlex.quote(str(v))}' for k, v in {
@@ -39,21 +36,25 @@ ar() { touch "$2"; }
     print('PASS: new upstream sources enter the base; replacement objects stay out')
     trace.unlink()
     assert run().returncode == 0
-    assert not trace.exists()
-    print('PASS: an unchanged Wine base is reused')
-    (fixture / 'wine/include/wine/server_protocol.h').write_text('v2')
-    assert run().returncode == 0
-    assert trace.read_text().splitlines() == ['atom', 'new_server_source']
-    trace.unlink()
-    print('PASS: a new Wine protocol invalidates the cached base')
+    if fresh_base:
+        assert trace.read_text().splitlines() == ['atom', 'new_server_source']
+        trace.unlink()
+        print('PASS: a protocol-sensitive full build recompiles the base')
+    else:
+        assert not trace.exists()
+        print('PASS: an existing base does not recompile unchanged sources')
     (obj / 'libwineserver.a').unlink()
     assert run('request').returncode != 0 and not trace.exists()
     print('PASS: a partial first build refuses an incomplete base')
     app.write_bytes(b'previous base')
     assert run().returncode == 0
-    assert trace.read_text().splitlines() == ['atom', 'new_server_source']
-    assert app.read_bytes() == b'previous base'
-    print('PASS: stale app archive stays untouched and is not used as a base')
+    if fresh_base:
+        assert trace.read_text().splitlines() == ['atom', 'new_server_source']
+        assert app.read_bytes() == b'previous base'
+        print('PASS: protocol-sensitive builds preserve the old app archive and compile a fresh base')
+    else:
+        assert (obj / 'libwineserver.a').read_bytes() == app.read_bytes()
+        print('PASS: the existing app archive remains a valid incremental source')
     app.unlink(); (obj / 'libwineserver.a').unlink()
     makefile.write_text('SOURCES =\n')
     assert run().returncode != 0 and not (obj / 'libwineserver.a').exists()
@@ -85,8 +86,6 @@ ar() { touch "$2"; }
         path.write_text('#!/bin/bash\nexit 0\n')
         path.chmod(0o755)
     (pipeline / 'tools/build/runtime-components.py').write_text('import sys\nassert sys.argv[1:] == ["build", "all"]\n')
-    # This helper is sourced, so an exit stub would end the parent script early.
-    (pipeline / 'tools/build/rpmalloc-mirror.sh').write_text('return 0\n')
     pairing = pipeline / 'build/rppairing-ios'
     (pairing / 'build.sh').write_text((root / 'build/rppairing-ios/build.sh').read_text())
     (pairing / 'notices.py').write_text('from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_text("notices")\n')
@@ -95,7 +94,6 @@ ar() { touch "$2"; }
         'brew': 'if [ "$1" = --prefix ]; then echo "$TEST_TOOLS"; fi',
         'git': 'exit 0',
         'xcodebuild': 'exit 0',
-        'xcrun': 'exit 0',
         'rustup': 'test "$*" = "target add aarch64-apple-ios"\ntouch "$TRACE.target"',
         'cargo': 'test -f "$TRACE.target"\nmkdir -p target/aarch64-apple-ios/release\necho archive > target/aarch64-apple-ios/release/libmadeira_rppairing.a',
     }

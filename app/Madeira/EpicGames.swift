@@ -490,7 +490,28 @@ struct EpicEntrySection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if LibraryEntry.epicAntiCheatOffProgram[app] != nil {
+            if entry.showsEngineChoice {
+                // ADR-0036: the engine is chosen per game, as Obelisk does on macOS.
+                Picker("Engine", selection: Binding(get: { entry.effectiveEngine },
+                                                    set: { entry.engine = $0 == entry.defaultEngine ? nil : $0 })) {
+                    Text("Wine iOS").tag("ios")
+                    Text("Wine Linux").tag("linux")
+                }
+                Text(entry.runsOnWineLinux
+                     ? "Wine Linux (experimental) runs the game in a Linux environment with Easy Anti-Cheat, from its own Linux prefix. Madeira has to restart before switching engines."
+                     : "Wine iOS is Madeira's own engine.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if entry.defaultsToWineLinux {
+                    Text("This game starts on Wine Linux by default. Pick Wine iOS to change that for this game.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !entry.runsOnWineLinux, !entry.defaultsToWineLinux, entry.hasEasyAntiCheatFiles {
+                    Text("Easy Anti-Cheat files were found in this game's folder. Wine Linux can run them; it is off until you pick it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if entry.runsOnWineLinux { LinuxPrefixResetRow(key: app) }
+            }
+            if LibraryEntry.epicAntiCheatOffProgram[app] != nil, !entry.runsOnWineLinux {
                 let noEAC = Binding(get: { entry.epicAntiCheatOff != false }, set: { entry.epicAntiCheatOff = $0 ? nil : false })
                 Toggle("Start without Easy Anti-Cheat", isOn: noEAC).padToggle("epic-no-eac", noEAC)
 

@@ -40,9 +40,11 @@ check('GameRecommendations.standard.id' in card, '"Set up by Madeira" only for a
 check('static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: false)' in at, 'env.MADEIRA_AUTO_FIX_SELF, default OFF in build 201')
 j = at[at.index('private static func judge('):]; j = j[:j.index('static let configChanged')]
 o = j[j.index('s.offer = rule.id; s.offerAt = Date()'):]
-check(o.index('if selfApplies(windowsPath), s.tried.count < selfTries {') < 1200 and 'tryNextStart(windowsPath: windowsPath, title: title)' in o[:1500],
+check(o.index('if selfApplies(windowsPath), s.tried.count < selfTries, !rule.tapOnly {') < 1600 and 'tryNextStart(windowsPath: windowsPath, title: title)' in o[:1500],
       'a ready offer is applied by itself through tryNextStart (same writer, record and Undo)')
 check(o.index('save(s, windowsPath)') < o.index('tryNextStart('), 'the offer is saved before tryNextStart reads it')
+check('let toHelp' in j and 'rule.tapOnly {' in o[:1600], '(auto-fix-log-rules) a rule whose fix is not device-proven is never applied by itself')
+check('static let logRulesOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_LOG_RULES", fallback: true)' in at, 'env.MADEIRA_AUTO_FIX_LOG_RULES, default on')
 check('needTwice, s.seen != rule.id' in j, 'still only after the second failed run like it (MADEIRA_AUTO_FIX_TWICE)')
 check('clearSelfNote(windowsPath)   // (auto-fix-self)' in at, 'Undo clears the card')
 gh = (root / 'app/Madeira/GetHelpView.swift').read_text()
@@ -54,7 +56,7 @@ st = at[at.index('static func startTrial('):]; st = st[:st.index('static func no
 check('selfNoteKey(windowsPath)' in st, 'jit-pool-auto\'s own change shows on the card too')
 if catp.exists():
     cat = catp.read_text()
-    for k in ['env.MADEIRA_GAME_PAGE_A', 'env.MADEIRA_AUTO_FIX_SELF']:
+    for k in ['env.MADEIRA_GAME_PAGE_A', 'env.MADEIRA_AUTO_FIX_SELF', 'env.MADEIRA_AUTO_FIX_LOG_RULES']:
         check(f'"{k}": {{' in cat, f'catalog entry {k}')
 else:
     print('SKIP: build/tools/gen-config-catalog.py not in this tree')

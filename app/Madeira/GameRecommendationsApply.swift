@@ -69,9 +69,35 @@ extension GameRecommendations {
         return enginePreset(engine)
     }
 
+    /// (epic-program-1) Fallout: New Vegas from Epic: the game program instead of Epic's launcher.
+    static let falloutNewVegasEpic = GameRecommendation(
+        id: "fallout-new-vegas-epic", title: "Fallout: New Vegas", version: 1,
+        config: """
+        # Madeira's recommended settings for Fallout: New Vegas (Epic).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_EPIC_PROGRAM = FalloutNV.exe
+        """,
+        olderNvidia: true)
+
+    /// (dead-space-pso-blob) Dead Space (2023): answer GetCachedBlob. Not device-tested.
+    static let deadSpace2023 = GameRecommendation(
+        id: "dead-space-2023", title: "Dead Space", version: 1,
+        config: """
+        # Madeira's recommended settings for Dead Space (2023).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        d3d12-pso-cached-blob = 1
+        """)
+
     /// A library entry's recommendation: the Desktop's is the standard list.
     static func recommendation(for entry: LibraryEntry) -> GameRecommendation? {
         if entry.desktop == true { return standard }
+        // (218) Internal test builds only, until a player or the owner has retested them.
+        if TestDefaults.isTestBuild {
+            if entry.epicAppName == "5daeb974a22a435988892319b3a4f476" { return falloutNewVegasEpic }
+            if entry.steamAppID == 1693980 { return deadSpace2023 }
+        }
         let rec = recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)
         // (shared-configs) A game with only the standard list takes the settings other players
         // said work for it, once approved (SharedConfigs.swift). A list of its own always wins.

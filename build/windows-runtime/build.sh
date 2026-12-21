@@ -14,8 +14,6 @@ done < <(python3 "$R/build/windows-runtime/targets.py" arm64ec list)
 [ ${#modules[@]} -gt 0 ] || { echo 'No ARM64EC Wine modules selected' >&2; exit 1; }
 bash "$R/build/wine-pe/build-modules.sh" "${modules[@]}"
 bash "$R/build/wine-pe/build-ntdll.sh"
-python3 "$R/build/windows-runtime/targets.py" arm64ec programs
-python3 "$R/build/windows-runtime/targets.py" arm64ec extras
 python3 "$R/build/windows-runtime/targets.py" aarch64 install
 # Vulkan Wine DLLs are isolated from the default Metal farm.
 DEST="$R/app/Madeira/vulkan/arm64ec-windows" \
@@ -30,17 +28,10 @@ for arch in arm64ec aarch64; do
     X="$W/dxmt-$arch.ini"
     sed "s|@GLOBAL_SOURCE_ROOT@|$R|g" "$R/dxmt/build-$arch-win.txt" > "$X"
     # ntdll/winecrt0/dbghelp import libraries are produced by the Wine targets.
-    # Wine 11.22's libwinecrt0 (arm64ec.o) and llvm-mingw's libmingwex (chpe.o) both
-    # define the ARM64EC indirect-call helper __icall_helper_arm64ec, the same few
-    # instructions; winemetal and d3d9shim link both, so lld keeps the first one.
-    link=()
-    [ "$arch" != arm64ec ] || link=(-Dc_link_args=-Wl,--allow-multiple-definition
-                                    -Dcpp_link_args=-Wl,--allow-multiple-definition)
     if [ ! -f "$B/build.ninja" ]; then
         SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
             --cross-file "$X" --native-file "$R/dxmt/build-osx.txt" --buildtype release \
-            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
-            "${link[@]+"${link[@]}"}"
+            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false
     fi
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C "$B" -j "$JOBS"
     DEST="$R/app/Madeira/$arch-windows"
@@ -61,7 +52,9 @@ bash "$R/build/faultrep/build.sh"
 "$TC/arm64ec-w64-mingw32-clang" -shared -O2 \
     -Wl,--no-insert-timestamp \
     -o "$R/app/Madeira/arm64ec-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
-"$TC/aarch64-w64-mingw32-clang" -shared -O2 -Wl,--no-insert-timestamp \
+# aarch64-vulkan (185): the same stub for aarch64 sessions (a native ARM64 program, e.g. the ARM64 Java).
+"$TC/aarch64-w64-mingw32-clang" -shared -O2 \
+    -Wl,--no-insert-timestamp \
     -o "$R/app/Madeira/aarch64-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
 "$TC/x86_64-w64-mingw32-clang" -shared -O2 -nostdlib -fno-stack-protector \
     -Wl,--entry,DllMainCRTStartup,--no-insert-timestamp \
@@ -81,7 +74,15 @@ fi
 [ "$(git -C "$LUA" rev-parse HEAD)" = a4c064539ea931274d407e1249b4bb575424a0f4 ] || exit 1
 LUAJIT_SRC="$LUA" bash "$R/build/luajit-x64/build.sh"
 
-# The source archive omits both sets of DLLs. Stage them before dependency checks.
-bash "$R/build/sdl3/build.sh"
-OAL_TAG=dc7d7054a5b4f3bec1dc23a42fd616a0847af948 bash "$R/build/openal-soft/build.sh"
+# msiexec64-bundle (Dec 2026): Wine's 64-bit msiexec.exe in both 64-bit farms. Wine's msi.dll starts
+# system32\msiexec.exe -Embedding for a 64-bit package's custom actions; without it the server
+# fails (c0000135) and the setup waits forever (S&box's .NET 11 x64 setup, build 212). The loader
+# uses it only with env MADEIRA_MSIEXEC64=1 (build/ntdll-unix/loader_ios.c).
+make -C "$R/wine/build-arm64ec" -j"$JOBS" programs/msiexec/arm64ec-windows/msiexec.exe
+"$TC/arm64ec-w64-mingw32-strip" --strip-debug -o "$R/app/Madeira/arm64ec-windows/msiexec.exe" \
+    "$R/wine/build-arm64ec/programs/msiexec/arm64ec-windows/msiexec.exe"
+make -C "$R/wine/build-macos" -j"$JOBS" programs/msiexec/aarch64-windows/msiexec.exe
+"$TC/aarch64-w64-mingw32-strip" --strip-debug -o "$R/app/Madeira/aarch64-windows/msiexec.exe" \
+    "$R/wine/build-macos/programs/msiexec/aarch64-windows/msiexec.exe"
+
 python3 "$R/build/windows-runtime/targets.py" closure

@@ -1,6 +1,406 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ didn't open when it was tested on %@. It may not start now either.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ließ sich beim Test auf %2$@ nicht öffnen. Es startet jetzt vielleicht auch nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ no se abrió cuando se probó en %2$@. Puede que ahora tampoco se inicie."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@은(는) %2$@에서 테스트했을 때 열리지 않았습니다. 지금도 시작되지 않을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ não abriu quando foi testado no %2$@. Pode não iniciar agora também."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ не открылась при проверке на %2$@. Возможно, она не запустится и сейчас."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上测试时没有打开。现在可能也无法启动。"
+          }
+        }
+      }
+    },
+    "Tested on %@: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getestet auf %1$@: %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probado en %1$@: %2$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@에서 테스트: %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testado no %1$@: %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверено на %1$@: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 上测试：%2$@"
+          }
+        }
+      }
+    },
+    "It stopped by itself last time on this device. Get Help, on this page, can look at why.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde beim letzten Mal auf diesem Gerät von selbst beendet. „Hilfe holen“ auf dieser Seite kann nachsehen, warum."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La última vez se detuvo solo en este dispositivo. Obtener ayuda, en esta página, puede ver por qué."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난번 이 기기에서 저절로 멈췄습니다. 이 페이지의 도움 받기에서 이유를 살펴볼 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da última vez ele parou sozinho neste dispositivo. Obter ajuda, nesta página, pode ver por quê."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В прошлый раз она остановилась сама на этом устройстве. «Получить помощь» на этой странице поможет понять почему."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次它在此设备上自行停止了。本页的“获取帮助”可以查看原因。"
+          }
+        }
+      }
+    },
+    "Uses %@. Madeira starts its mode without anti-cheat, so online play may be limited.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwendet %@. Madeira startet den Modus ohne Anti-Cheat, Online-Spiel kann daher eingeschränkt sein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@. Madeira inicia su modo sin antitrampas, así que el juego en línea puede estar limitado."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용합니다. Madeira는 안티 치트 없는 모드로 시작하므로 온라인 플레이가 제한될 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@. O Madeira inicia o modo sem antitrapaça, então o jogo online pode ser limitado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использует %@. Madeira запускает режим без античита, поэтому онлайн-игра может быть ограничена."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@。Madeira 会以不带反作弊的模式启动，因此在线游戏可能受限。"
+          }
+        }
+      }
+    },
+    "Uses %@, which can't run on iOS. Online modes won't work; offline or single player may.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwendet %@, das auf iOS nicht laufen kann. Online-Modi funktionieren nicht; offline oder Einzelspieler vielleicht schon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@, que no puede ejecutarse en iOS. Los modos en línea no funcionarán; el modo sin conexión o de un jugador puede que sí."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS에서 실행할 수 없는 %@을(를) 사용합니다. 온라인 모드는 작동하지 않으며, 오프라인이나 싱글 플레이는 될 수도 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@, que não roda no iOS. Os modos online não vão funcionar; offline ou um jogador talvez sim."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использует %@, который не работает на iOS. Онлайн-режимы работать не будут; офлайн или одиночная игра — возможно."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@，它无法在 iOS 上运行。在线模式无法使用；离线或单人模式也许可以。"
+          }
+        }
+      }
+    },
+    "Only %@ free. Games need room for saves and shader caches.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur %@ frei. Spiele brauchen Platz für Spielstände und Shader-Caches."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo quedan %@ libres. Los juegos necesitan espacio para partidas guardadas y cachés de sombreadores."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여유 공간이 %@뿐입니다. 게임은 저장 파일과 셰이더 캐시를 위한 공간이 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só %@ livres. Os jogos precisam de espaço para saves e caches de shaders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свободно всего %@. Играм нужно место для сохранений и кэша шейдеров."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅剩 %@ 可用空间。游戏需要空间存放存档和着色器缓存。"
+          }
+        }
+      }
+    },
+    "The Visual C++ runtime isn't installed. Many games need it: Settings › Visual C++ runtimes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Visual C++-Laufzeit ist nicht installiert. Viele Spiele brauchen sie: Einstellungen › Visual C++-Laufzeiten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El runtime de Visual C++ no está instalado. Muchos juegos lo necesitan: Ajustes › Runtimes de Visual C++."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visual C++ 런타임이 설치되어 있지 않습니다. 많은 게임에 필요합니다: 설정 › Visual C++ 런타임."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O runtime do Visual C++ não está instalado. Muitos jogos precisam dele: Ajustes › Runtimes do Visual C++."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Среда Visual C++ не установлена. Она нужна многим играм: Настройки › Среды Visual C++."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装 Visual C++ 运行库。许多游戏需要它：设置 › Visual C++ 运行库。"
+          }
+        }
+      }
+    },
+    "Before you play": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bevor du spielst"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de jugar"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플레이하기 전에"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de jogar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед игрой"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始游戏前"
+          }
+        }
+      }
+    },
+    "Play anyway?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem spielen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Jugar de todos modos?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그래도 플레이할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogar mesmo assim?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё равно играть?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍要开始游戏？"
+          }
+        }
+      }
+    },
+    "Play Anyway": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem spielen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jugar de todos modos"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그래도 플레이"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogar mesmo assim"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё равно играть"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍要开始"
+          }
+        }
+      }
+    },
     "Your report and logs are sent to the Madeira team's server on Cloudflare, with all personal details taken out. If a game stops by itself, its logs are sent without asking; Settings > Logs > Send crash reports turns that off.": {
       "localizations": {
         "de": {
@@ -48957,126 +49357,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "当游戏以同样方式失败两次时，Madeira 会在下次启动时尝试已知的修复，只有在有帮助时才保留。"
-          }
-        }
-      }
-    },
-    "Enable JIT when Madeira opens": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JIT beim Öffnen von Madeira aktivieren"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activar JIT al abrir Madeira"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Madeira를 열 때 JIT 활성화"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ativar JIT ao abrir o Madeira"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включать JIT при открытии Madeira"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 Madeira 时启用 JIT"
-          }
-        }
-      }
-    },
-    "Enable JIT when Madeira opens: with Built-in StikJIT set up and WireGuard or LocalDevVPN connected, JIT comes on by itself when Madeira starts or returns to the foreground.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JIT beim Öffnen von Madeira aktivieren: Ist der integrierte StikJIT eingerichtet und WireGuard oder LocalDevVPN verbunden, wird JIT automatisch aktiviert, wenn Madeira startet oder wieder in den Vordergrund kommt."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activar JIT al abrir Madeira: con StikJIT integrado configurado y WireGuard o LocalDevVPN conectado, JIT se activa solo cuando Madeira se inicia o vuelve al primer plano."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Madeira를 열 때 JIT 활성화: 내장 StikJIT가 설정되어 있고 WireGuard 또는 LocalDevVPN이 연결되어 있으면 Madeira가 시작되거나 다시 앞으로 올 때 JIT가 자동으로 켜집니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ativar JIT ao abrir o Madeira: com o StikJIT integrado configurado e o WireGuard ou LocalDevVPN conectado, o JIT é ativado sozinho quando o Madeira inicia ou volta ao primeiro plano."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включать JIT при открытии Madeira: если встроенный StikJIT настроен и WireGuard или LocalDevVPN подключён, JIT включается сам при запуске Madeira или возврате на передний план."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 Madeira 时启用 JIT：已设置内置 StikJIT 且 WireGuard 或 LocalDevVPN 已连接时，Madeira 启动或回到前台时会自动启用 JIT。"
-          }
-        }
-      }
-    },
-    "Connecting the WireGuard Loopback…": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WireGuard-Loopback wird verbunden …"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conectando el bucle local de WireGuard…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WireGuard 루프백 연결 중…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conectando o loopback do WireGuard…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Подключение петли WireGuard…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在连接 WireGuard 回环…"
           }
         }
       }

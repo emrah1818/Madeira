@@ -305,6 +305,13 @@ final class SteamOwnedLibrary: ObservableObject {
 
     @Published private(set) var signedIn = false
     @Published private(set) var owned: [SteamOwnedGame] = [] { didSet { ownedRevision &+= 1 } }
+    /// steam-multi-account (`env.MADEIRA_STEAM_MULTI_ACCOUNT = 1`): the games only the
+    /// other saved accounts own, from their last cached lists. Empty when the switch is off.
+    @Published private(set) var otherGames: [SteamOwnedGame] = [] { didSet { ownedRevision &+= 1 } }
+    /// App ID -> the saved account that owns it (games in `otherGames` only).
+    private(set) var otherOwners: [Int: String] = [:]
+    /// What the library lists: the signed-in account's games, then the other accounts'.
+    var listed: [SteamOwnedGame] { otherGames.isEmpty ? owned : owned + otherGames }
     /// Changes with every write to `owned`, so a reader can keep what it derived from the records.
     private(set) var ownedRevision = 0
     @Published private(set) var refreshing = false
@@ -352,7 +359,11 @@ final class SteamOwnedLibrary: ObservableObject {
     private var timer: Timer?
 
     var hasActiveDownload: Bool { downloads.values.contains { $0.state == .active || $0.state == .queued } }
-    func game(_ appID: Int) -> SteamOwnedGame? { owned.first { $0.id == appID } }
+    func game(_ appID: Int) -> SteamOwnedGame? {
+        owned.first { $0.id == appID } ?? (otherGames.isEmpty ? nil : otherGames.first { $0.id == appID })
+    }
+    /// The saved account that owns a game the signed-in account does not (steam-multi-account).
+    func otherOwner(of appID: Int) -> String? { otherOwners[appID] }
 
     // MARK: Files
 
@@ -381,6 +392,10 @@ final class SteamOwnedLibrary: ObservableObject {
         return base.appendingPathComponent("Madeira", isDirectory: true)
     }
     private static var cacheURL: URL { supportFolder.appendingPathComponent("steam-library.json") }
+    /// steam-multi-account: each account's last list, by account key (no names on disk).
+    private static func accountCacheURL(_ key: String) -> URL {
+        supportFolder.appendingPathComponent("steam-accounts", isDirectory: true).appendingPathComponent(key + ".json")
+    }
     private static var playtimeURL: URL { supportFolder.appendingPathComponent("steam-playtime.json") }
     private struct Cache: Codable { var version: Int; var updated: Date; var account: String; var games: [SteamOwnedGame] }
     /// Free games added with Add a Free Game. Steam can grant a free game as the app
@@ -415,6 +430,7 @@ final class SteamOwnedLibrary: ObservableObject {
         SteamDownloadBackground.shared.attach(self)
         signedIn = SteamSignIn.isSignedIn
         if signedIn { loadCaches() }
+        reloadOtherAccounts()   // steam-multi-account (empty when off)
         SteamLog.event("[steam-library] start signed-in=\(signedIn ? 1 : 0) cached=\(owned.count)")
         if signedIn { refreshIfStale() }
     }
@@ -441,6 +457,7 @@ final class SteamOwnedLibrary: ObservableObject {
 
     /// Sign-in was stored or removed (SteamSignIn.didChange).
     private func signInChanged() {
+        defer { reloadOtherAccounts() }   // steam-multi-account (empty when off)
         let now = SteamSignIn.isSignedIn
         guard now != signedIn || (now && Self.accountKey(SteamSignIn.accountName) != cachedAccount) else { return }
         signedIn = now
@@ -450,20 +467,99 @@ final class SteamOwnedLibrary: ObservableObject {
             clearCaches()
             owned = []; libraryUpdated = nil; playtime = [:]; downloads = [:]; libraryUnreachable = nil
             SteamLog.event("[steam-library] signed out: list cleared")
+        } else if SteamAccounts.enabled && cachedAccount != nil {
+            // steam-multi-account: another saved account took the place of the signed-in one.
+            accountSwitched()
+            Task { await refreshLibrary(interactive: true) }
         } else {
             owned = []; libraryUpdated = nil; playtime = [:]
             Task { await refreshLibrary(interactive: true) }
         }
     }
 
+    // MARK: Several accounts (steam-multi-account, off by default)
+
+    /// The signed-in account changed to another saved one: the app's connection logs
+    /// off (it is logged on as the old account), downloads pause (Steam gives depot keys
+    /// to the owner only; Resume switches back), and the new account's last list shows
+    /// at once. Playtime comes back with the next refresh.
+    private func accountSwitched() {
+        for id in Array(downloads.keys) where downloads[id]?.state == .active || downloads[id]?.state == .queued {
+            pause(id)
+        }
+        session.logoff()
+        writeCache()   // the outgoing account's list, under its own key (cachedAccount is still its)
+        owned = []; libraryUpdated = nil; playtime = [:]; libraryUnreachable = nil
+        loadCaches()
+        signedIn = true
+        SteamLog.event("[steam-account] switched: cached=\(owned.count)")
+    }
+
+    /// Reads the other saved accounts' last lists; a game the signed-in account owns
+    /// is listed once, as its own. A removed or signed-out account's list file goes.
+    private func reloadOtherAccounts() {
+        guard SteamAccounts.enabled, signedIn else {
+            if !otherGames.isEmpty { otherGames = [] }
+            otherOwners = [:]
+            return
+        }
+        let mine = Set(owned.map(\.id))
+        let saved = SteamAccounts.savedNames
+        var games: [SteamOwnedGame] = [], owners: [Int: String] = [:]
+        for name in saved {
+            guard let key = Self.accountKey(name), let cache = Self.readCache(Self.accountCacheURL(key)), cache.account == key else { continue }
+            for game in cache.games where !mine.contains(game.id) && owners[game.id] == nil {
+                games.append(game); owners[game.id] = name
+            }
+        }
+        var names = saved
+        if let active = SteamSignIn.accountName { names.append(active) }
+        let keep = Set(names.compactMap { name in Self.accountKey(name).map { key in key + ".json" } })
+        let folder = Self.supportFolder.appendingPathComponent("steam-accounts", isDirectory: true)
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !keep.contains(file) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+        }
+        otherOwners = owners
+        otherGames = games.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        SteamLog.event("[steam-account] other accounts=\(saved.count) extra games=\(games.count)")
+    }
+
+    /// Before a game the signed-in account does not own starts or downloads: the saved
+    /// account that owns it becomes the signed-in one, so Madeira Dock, Steam Cloud and
+    /// the download all use the owner. Returns a message when it could not switch; nil
+    /// when nothing was needed or the switch worked. Never while a game session runs.
+    func useOwner(of appID: Int) -> String? {
+        guard SteamAccounts.enabled, signedIn, !owned.isEmpty, !owned.contains(where: { $0.id == appID }),
+              let owner = otherOwners[appID] else { return nil }
+        guard !inSession, !sessionRunning, !gate.heldForDock else { return nil }
+        guard SteamSignIn.switchAccount(to: owner) else {
+            return "This game belongs to your Steam account \(owner), and Madeira could not switch to it. Its sign-in may have expired: in Settings › Steam, remove it and add it again."
+        }
+        accountSwitched()
+        reloadOtherAccounts()
+        SteamLog.event("[steam-account] switched to the owner of app \(appID)")
+        return nil
+    }
+
+    private static func readCache(_ url: URL) -> Cache? {
+        guard let data = try? Data(contentsOf: url), data.count <= 64 << 20,
+              let cache = try? JSONDecoder().decode(Cache.self, from: data), cache.version == 2 else { return nil }
+        return cache
+    }
+
     private func loadCaches() {
         let account = Self.accountKey(SteamSignIn.accountName)
         cachedAccount = account
+        var mainCache = false
         if let data = try? Data(contentsOf: Self.cacheURL), data.count <= 64 << 20,
            let cache = try? JSONDecoder().decode(Cache.self, from: data), cache.version == 2, cache.account == account {
+            owned = cache.games; libraryUpdated = cache.updated; mainCache = true
+        } else if SteamAccounts.enabled, let account, let cache = Self.readCache(Self.accountCacheURL(account)), cache.account == account {
+            // steam-multi-account: an account switched back in shows its own last list.
             owned = cache.games; libraryUpdated = cache.updated
         }
-        if !owned.isEmpty, let data = try? Data(contentsOf: Self.playtimeURL), data.count <= 16 << 20,
+        // The playtime file belongs to the account of the main cache.
+        if mainCache, !owned.isEmpty, let data = try? Data(contentsOf: Self.playtimeURL), data.count <= 16 << 20,
            let cached = try? JSONDecoder().decode([Int: SteamPlaytime].self, from: data) {
             playtime = cached
         }
@@ -475,6 +571,8 @@ final class SteamOwnedLibrary: ObservableObject {
         try? FileManager.default.removeItem(at: Self.cacheURL)
         try? FileManager.default.removeItem(at: Self.playtimeURL)
         try? FileManager.default.removeItem(at: Self.freeAppsURL)
+        // steam-multi-account: no account is signed in, so no account's list is kept.
+        try? FileManager.default.removeItem(at: Self.supportFolder.appendingPathComponent("steam-accounts", isDirectory: true))
     }
 
     // MARK: Library
@@ -506,6 +604,7 @@ final class SteamOwnedLibrary: ObservableObject {
             libraryUnreachable = nil
             cachedAccount = Self.accountKey(SteamSignIn.accountName)
             writeCache()
+            reloadOtherAccounts()   // steam-multi-account: a game now owned here leaves the others' list
             SteamLog.event("[steam-library] owned apps=\(apps.count) windows-installable=\(games.count) dlc=\(ownedDLC.count)")
             await refreshPlaytime()
         } catch {
@@ -582,6 +681,13 @@ final class SteamOwnedLibrary: ObservableObject {
         try? FileManager.default.createDirectory(at: Self.supportFolder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(Cache(version: 2, updated: updated, account: account, games: owned))
             .write(to: Self.cacheURL, options: .atomic)
+        if SteamAccounts.enabled {
+            // steam-multi-account: a copy per account, read while another account is signed in.
+            let url = Self.accountCacheURL(account)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(Cache(version: 2, updated: updated, account: account, games: owned))
+                .write(to: url, options: .atomic)
+        }
     }
 
     /// DLC names by app ID, asked of Steam once per DLC while the app runs.
@@ -1489,6 +1595,8 @@ final class SteamOwnedLibrary: ObservableObject {
         guard !deleting.contains(appID), !retargeting.contains(appID), GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
         guard signedIn else { error = "Sign in to Steam to download games."; return }
         if active?.id == appID || queue.contains(appID) { return }
+        // steam-multi-account: a game of another saved account downloads as that account.
+        if let problem = useOwner(of: appID) { error = problem; return }
         if refusedForRecord(appID) { return }
         let installed = SteamGamesModel.shared.games.first(where: { $0.id == appID })?.library
         let target = ExternalInstallTarget.select(existing: targets[appID], installed: installed, requested: library, fallback: Self.installLibrary)

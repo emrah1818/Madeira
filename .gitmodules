@@ -1,15 +1,15 @@
 [submodule "FEX"]
 	path = FEX
 	url = https://github.com/emrah1818/madeira-FEX.git
-	branch = port-209
+	branch = port-221
 [submodule "wine"]
 	path = wine
 	url = https://github.com/emrah1818/madeira-wine.git
-	branch = port-209-wine12-fixes
+	branch = port-221
 [submodule "dxmt"]
 	path = dxmt
 	url = https://github.com/emrah1818/madeira-dxmt.git
-	branch = port-209
+	branch = port-221
 [submodule "madeira-dock"]
 	path = madeira-dock
 	url = https://github.com/willfaust/madeira-dock.git

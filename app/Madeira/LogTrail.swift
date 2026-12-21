@@ -440,6 +440,9 @@ enum LogTrail {
                                     ? String(format: L("Madeira closed while %@ was running: the app crashed or iOS ended it to free memory. Get Help looks at the log and tells you what to try."), game)
                                     : nil)
             AutoTune.lastRunKilled(title: game, windowsPath: fields["path"], fields: fields)   // (auto-tune)
+        } else if let game = fields["game"], LogOutbox.everyRun {
+            // (log-every-run) iOS ended it in the background, or it was swiped away: no crash offer, but its log goes up.
+            LogOutbox.sendRun(kind: "run-logs-killed", title: game, windowsPath: fields["path"] ?? "", runOnly: true)
         }
         LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
         FlightRecorder.lastRunDied()   // (flight-recorder)
@@ -585,6 +588,9 @@ enum LogTrail {
                                             seconds: total, wineCrash: crash != nil, title: title)
         if verdict.crashed {
             GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)", cause: verdict.words)
+        } else if LogOutbox.everyRun {
+            // (log-every-run) runs that did not crash go up too (a crash already sent its "auto-logs").
+            LogOutbox.sendRun(kind: "run-logs", title: title, windowsPath: windowsPath ?? "", runOnly: true)
         }
         // (fix-check) A run since Get Help's Apply: ask whether the fix worked (GetHelpView.swift).
         let stoppedByItself = verdict.crashed

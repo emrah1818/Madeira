@@ -143,6 +143,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(seh);
  * ntdll image (cross-arch children run a private ARM64EC ntdll). Falls back
  * to the session p* globals when the process has no private image. */
 #include "ios_mixed.h"
+#include "ios_store_decode.h"   /* rev=gen-store-1 */
 #ifdef WINE_IOS
 #include "ios_sc_runstate_diag.h"
 #endif
@@ -6668,6 +6669,51 @@ static void *ios_mach_exception_thread( void *arg )
                                 dprintf( STDERR_FILENO, "[mach-casp] insn=%08x pc=%llx addr=%llx rw=%llx\n",
                                          insn, (unsigned long long)fault_pc,
                                          (unsigned long long)base, (unsigned long long)casp_rw );
+                        }
+                    }
+                    /* gen-store-1 (R-F1): every per-form emulator above declined. Try the ONE generic AArch64
+                     * store decoder (ios_store_decode.h: GPR/SIMD str/stur/sttr in all addressing modes, STP/STNP
+                     * W/X/S/D/Q, ST1-ST4 multi + single structure) before giving up with [store-undecoded].
+                     * Off switch: env.MADEIRA_GEN_STORE = 0. Runs only when nothing else emulated the store. */
+                    if (!emulated && !anon_cas_handoff && !watch_hit)
+                    {
+                        static int gs_on = -1;
+                        if (gs_on < 0)
+                        {
+                            const char *ge = getenv( "MADEIRA_GEN_STORE" );
+                            gs_on = !(ge && ge[0] == '0');
+                            dprintf( STDERR_FILENO, "[gen-store] rev=gen-store-1 %s\n", gs_on ? "on" : "off (MADEIRA_GEN_STORE=0)" );
+                        }
+                        struct ios_gen_store gs;
+                        uint64_t gx[32];
+                        unsigned char gv[32][16];
+                        int gi;
+                        for (gi = 0; gi < 29; gi++) gx[gi] = state.__x[gi];
+                        gx[29] = state.__fp; gx[30] = state.__lr; gx[31] = state.__sp;
+                        memset( gv, 0, sizeof(gv) );
+                        if (have_neon) memcpy( gv, neon_state.__v, sizeof(gv) );
+                        /* SIMD&FP stores need the vector registers; skip them if they could not be read */
+                        const int gs_simd = (insn & 0x04000000u) || (insn & 0x3f000000u) == 0x0c000000u ||
+                                            (insn & 0x3f000000u) == 0x0d000000u;
+                        if (gs_on && (have_neon || !gs_simd) &&
+                            ios_gen_store_decode( insn, gx, (const unsigned char (*)[16])gv, &gs ) &&
+                            fault_addr >= gs.ea && fault_addr - gs.ea < gs.size &&
+                            ios_alias_write( (uintptr_t)gs.ea, gs.data, gs.size, &alias_fault, honor_guest_prot ))
+                        {
+                            static int gs_n;
+                            if (gs.wb)
+                            {
+                                if (gs.rn == 31) state.__sp = gs.base_new;
+                                else if (gs.rn == 30) state.__lr = gs.base_new;
+                                else if (gs.rn == 29) state.__fp = gs.base_new;
+                                else state.__x[gs.rn] = gs.base_new;
+                            }
+                            emulated = 1;
+                            if (gs_n++ < 16)
+                                dprintf( STDERR_FILENO,
+                                         "[gen-store] rev=gen-store-1 #%d insn=0x%08x kind=%s ea=0x%llx size=%u wb=%d pc=0x%llx\n",
+                                         gs_n, insn, gs.kind, (unsigned long long)gs.ea, gs.size, gs.wb,
+                                         (unsigned long long)fault_pc );
                         }
                     }
                     if (!emulated && alias_fault && honor_guest_prot)
@@ -17154,6 +17200,33 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
                                 "(healed=%lu) rev=ml552\n", hwant, hp, wr_healed);
                             ios_fixup_x18_for_return( bus_ctx );
                             return;
+                        }
+                        /* madeira wr-strip-noexec (FINAL FANTASY XIII bink2w32.dll, 216 player log):
+                         * a 32-bit x86 image with 4 KB sections puts a code page (vprot 0x25) and a
+                         * write-copy data page (0x29) in one 16 KB host page, so the host-page union
+                         * above asks for RWX. The region's max protection has no EXECUTE (log:
+                         * "prot=1 max=3"), so iOS refuses with EACCES and the first write to bink's
+                         * data kills the DLL init. x86 guest code runs from FEX's JIT, never from this
+                         * page, so retry once without EXECUTE, only when the host never allowed it
+                         * there. Off by default; env.MADEIRA_WR_STRIP_NOEXEC = 1 turns it on. */
+                        if (hwant >= 0 && (hwant & PROT_WRITE) && (hwant & PROT_EXEC) && errno == EACCES &&
+                            host_prot >= 0 && !(rbi.max_protection & VM_PROT_EXECUTE))
+                        {
+                            static int wr_noexec = -1;
+                            if (wr_noexec < 0)
+                            {
+                                const char *e = getenv( "MADEIRA_WR_STRIP_NOEXEC" );
+                                wr_noexec = (e && e[0] == '1' && !e[1]) ? 1 : 0;
+                            }
+                            if (wr_noexec && !mprotect( hp, WR_HPAGE, hwant & ~PROT_EXEC ))
+                            {
+                                ++wr_healed;
+                                ERR("[wr-strip-noexec] restored prot=%d (asked %d, max=%d has no exec) on %p — resuming "
+                                    "(healed=%lu) off: env.MADEIRA_WR_STRIP_NOEXEC = 0\n",
+                                    hwant & ~PROT_EXEC, hwant, (int)rbi.max_protection, hp, wr_healed);
+                                ios_fixup_x18_for_return( bus_ctx );
+                                return;
+                            }
                         }
                         ERR("[wr-strip] mprotect(%p, %d) FAILED errno=%d — falling to AV rev=ml552\n",
                             (void *)hp, hwant, (hwant >= 0 && (hwant & PROT_WRITE)) ? errno : 0);   /* ml-erE251: errno 0 = host page not writable, not tried */

@@ -126,7 +126,7 @@ with tempfile.TemporaryDirectory(prefix='madeira-stack-spill-') as directory:
     assert f'floor={8 * MB}' in r.stdout, r.stdout
     print('PASS: only programs named in MADEIRA_SMALL_STACK_EXES get the 2 MB floor; unknown callers keep 8 MB')
 
-mv = src[src.index('static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,'):]
+mv = src[src.index('static NTSTATUS map_view_ex( struct file_view **view_ret, void *base, size_t size,'):]
 mv = mv[:mv.index('\n}\n')]
 assert 'ceiling_relaxable = (limit_low <= (ULONG_PTR)address_space_start);\n' \
        '            /* madeira-bcd: [stack-spill] — see ios_stack_spill_enabled */\n' \

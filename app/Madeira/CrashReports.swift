@@ -243,7 +243,12 @@ enum CrashReports {
 
         let errors = scanner.errors.map { CrashReportsCore.ErrorItem(text: PrivacyScrub.line($0.text), count: $0.count) }
         let record = UserDefaults.standard.dictionary(forKey: sentKey) as? [String: String] ?? [:]
-        let picked = CrashReportsCore.fresh(errors, sent: record, today: String(stamp(Date()).prefix(10)))
+        // (log-every-run) The whole session log goes up once per start, and with it on, the same error is sent
+        // every session, not once a day (the once-a-day rule stays when env.MADEIRA_LOG_EVERY_RUN = 0).
+        LogOutbox.sendAppLog(previous, ended: ended)
+        let picked = LogOutbox.everyRun
+            ? (send: Array(errors.prefix(CrashReportsCore.maxErrors)), sent: record)
+            : CrashReportsCore.fresh(errors, sent: record, today: String(stamp(Date()).prefix(10)))
         UserDefaults.standard.set(picked.sent, forKey: sentKey)
         guard !picked.send.isEmpty else { return }
         var d = info

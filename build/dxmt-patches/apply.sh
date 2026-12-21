@@ -36,9 +36,7 @@ while IFS= read -r f; do
     [ -f "$S/$f" ] || continue
     mkdir -p "$scratch/$(dirname "$f")"
     cp "$S/$f" "$scratch/$f"
-# git lists the touched paths itself: BSD sed on macOS reads "[^\t]" as "not a
-# backslash or a t", which cut paths short and broke the check on macOS runners.
-done < <(git -C "$scratch" apply --numstat "${patches[@]}" | cut -f3 | sort -u)
+done < <(sed -n 's#^+++ b/\([^\t]*\).*#\1#p' "${patches[@]}" | sort -u)
 applied=()
 for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
     applied[$i]=0

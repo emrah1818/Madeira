@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import QuartzCore
-import os
 
 /// Frame-rate intent for the ProMotion panel. CAMetalLayer presents alone
 /// don't express one: iOS parks the display at 60Hz and only promotes on
@@ -121,6 +120,14 @@ final class ProMotionIntent {
     private var tickStart: CFTimeInterval = 0
     private var tickLast: CFTimeInterval = 0
     private var tickMaxGap: CFTimeInterval = 0
+    /// ml1304: the link ticks whether or not the title draws. A deadlocked title
+    /// (2026-11-26: Steam's overlay renderer stalled the present path) kept this
+    /// reporter printing a healthy "60.0 Hz" for 300 s while `presents` never moved,
+    /// so the one line that described the frame loop said it was fine. Track the
+    /// game's own present counter here and say so when it stops advancing.
+    private var tickPresents: UInt64 = 0
+    private var tickPresentsChangedAt: CFTimeInterval = 0
+    private var tickStallLogged = false
     /// ml2021 (opt-in, env.MADEIRA_PROMOTE_KICK = 1): a one-pixel layer whose opacity
     /// alternates every tick, so each tick commits a CoreAnimation transaction. The
     /// DXMT note of 2026-07-03 found that this device's compositor completes our
@@ -160,9 +167,30 @@ final class ProMotionIntent {
         let span = now - tickStart
         if span >= 10 {
             let hz = Double(tickCount - 1) / span
-            LogStore.shared.log(String(format: "[promote] link ran %d ticks in %.1f s = %.1f Hz (mean %.1f ms, longest gap %.1f ms, target %.0f ms)",
+            // ml1304: the tick count above describes the display LINK, which keeps
+            // running when the title is dead. Report the title's own present counter
+            // beside it, so "60.0 Hz" can never again describe a frozen game.
+            let presents = madeira_shown_frame_count()
+            let dPresents = presents &- tickPresents
+            // fps-stall (port of willfaust/Madeira#636, TimmyTurner51): env.MADEIRA_FPS_STALL = 0 turns the stall
+            // readout and the [stall] line off; the present count is still logged.
+            if dPresents > 0 || tickPresentsChangedAt == 0 || !madeiraFPSStallOn {
+                tickPresentsChangedAt = now
+                tickStallLogged = false
+            }
+            let stalledFor = dPresents == 0 ? now - tickPresentsChangedAt : 0
+            tickPresents = presents
+            let stallNote = stalledFor >= 2
+                ? String(format: " (STALLED %.1f s: the link is live, the title is not presenting)", stalledFor)
+                : ""
+            LogStore.shared.log(String(format: "[promote] link ran %d ticks in %.1f s = %.1f Hz (mean %.1f ms, longest gap %.1f ms, target %.0f ms) | game presents +%llu%@",
                                        tickCount, span, hz, span * 1000 / Double(max(1, tickCount - 1)), tickMaxGap * 1000,
-                                       (sender.targetTimestamp - sender.timestamp) * 1000))
+                                       (sender.targetTimestamp - sender.timestamp) * 1000,
+                                       UInt64(dPresents), stallNote))
+            if stalledFor >= 10 && !tickStallLogged {
+                tickStallLogged = true
+                LogStore.shared.log(String(format: "[stall] ml1304 the title has presented nothing for %.1f s while the link still ticks at %.1f Hz; FPS readings from the link are meaningless while this holds", stalledFor, hz))
+            }
             tickStart = now; tickCount = 1; tickMaxGap = 0
         }
         if ProMotionIntent.kickEnabled { kick() }
@@ -260,12 +288,20 @@ final class ThermalPacing {
 ///     at 1fps it's ~3s.
 ///   - Display value refreshes every 250ms regardless.
 ///   - Tap to hide.
+/// fps-stall (port of willfaust/Madeira#636): read once; env.MADEIRA_FPS_STALL = 0 = no STALL readout.
+private let madeiraFPSStallOn = MadeiraConfig.flag("MADEIRA_FPS_STALL")
+
 struct FPSOverlay: View {
     /// Compact = landscape side-bar variant: FPS + pacing pill stacked
     /// vertically, no present counter (fits a ~120pt pillarbox bar).
     var compact: Bool = false
     @State private var presentCount: UInt64 = 0
     @State private var fps: Double = 0
+    /// ml1304: seconds since the title last presented. The pill's figures all come
+    /// from the present path, so a stalled title otherwise shows its last values
+    /// forever (60 FPS beside a 13 s frame). The stall replaces the frame rate.
+    @State private var stalledFor: Double = 0
+    @State private var lastPresentAt: Date? = nil
     @State private var visible: Bool = true
     @State private var timer: Timer? = nil
     @State private var displayTimer: Timer? = nil
@@ -287,22 +323,11 @@ struct FPSOverlay: View {
     @State private var memoryWarning = false
     @State private var memoryWarningUntil: CFAbsoluteTime = 0
 
-    /// How much more phys_footprint iOS allows before it jetsams Madeira. The limit
-    /// depends on the device and the entitlements (4096 MB on older devices, about
-    /// 8 GB on an 8 GB iPad with the increased-memory-limit entitlement), so it is
-    /// read, not assumed: os_proc_available_memory() is the headroom the kernel
-    /// judges against, and phys_footprint plus it is the real limit.
-    @State private var memHeadroomMB: Int = 0
-    /// Used only where os_proc_available_memory() answers 0 (no limit known).
-    private static let fallbackLimitMB = 4096
-
-    private func readHeadroomMB(footprintMB: Int) -> Int {
-        let available = Int(os_proc_available_memory() >> 20)
-        return available > 0 ? available : Self.fallbackLimitMB - footprintMB
-    }
-
-    /// The jetsam limit this device and signature give Madeira, in MB.
-    private var memLimitMB: Int { memMB + memHeadroomMB }
+    /// iOS jetsams this app at EXACTLY 4096MB of phys_footprint (memory:
+    /// "Jetsam = EXACTLY 4096MB"). task_info(TASK_VM_INFO) reports the very
+    /// same counter the kernel judges us on, so this is the real number and
+    /// not an approximation from resident size.
+    private static let jetsamLimitMB = 4096
 
     private func readFootprintMB() -> Int {
         var info = task_vm_info_data_t()
@@ -319,7 +344,7 @@ struct FPSOverlay: View {
     /// Headroom-based, because the absolute number means nothing without the
     /// ceiling: green >768MB free, yellow >384MB, orange >128MB, red below.
     private var memColor: Color {
-        let free = memHeadroomMB
+        let free = Self.jetsamLimitMB - memMB
         if memMB == 0 { return .secondary }
         if free > 768 { return .green }
         if free > 384 { return .yellow }
@@ -331,8 +356,8 @@ struct FPSOverlay: View {
         Group {
             if visible && compact {
                 VStack(spacing: 4) {
-                    Text(String(format: "%.1f", fps))
-                        .foregroundColor(fpsColor)
+                    Text(stalledFor >= 2 ? String(format: "STALL %.0fs", stalledFor) : String(format: "%.1f", fps))
+                        .foregroundColor(stalledFor >= 2 ? .red : fpsColor)
                     pacingPill
                     capturePill
                     ecoPill
@@ -350,10 +375,9 @@ struct FPSOverlay: View {
                     // ml605 died at 4080MB against a 4096MB limit with no warning
                     // of any kind in the log, so having it on screen turns "it
                     // vanished" into "we watched it climb".
-                    // Footprint / limit: the limit is this device's (memLimitMB), not a fixed 4096.
-                    Text(memHeadroomMB > 0 ? "\(memMB)/\(memLimitMB)MB" : "\(memMB)MB")
+                    Text("\(memMB)MB")
                         .foregroundColor(memColor)
-                        .frame(width: 104, alignment: .trailing)
+                        .frame(width: 56, alignment: .trailing)
                     Text("|")
                         .foregroundColor(.secondary)
                     Text("Present:")
@@ -364,9 +388,9 @@ struct FPSOverlay: View {
                         .foregroundColor(.secondary)
                     Text("FPS:")
                         .foregroundColor(.secondary)
-                    Text(String(format: "%.1f", fps))
-                        .foregroundColor(fpsColor)
-                        .frame(width: 40, alignment: .trailing)
+                    Text(stalledFor >= 2 ? String(format: "STALL %.0fs", stalledFor) : String(format: "%.1f", fps))
+                        .foregroundColor(stalledFor >= 2 ? .red : fpsColor)
+                        .frame(width: 56, alignment: .trailing)
                     pacingPill
                     capturePill
                     ecoPill
@@ -420,7 +444,7 @@ struct FPSOverlay: View {
                 fputs("[hud] tap fps-cap -> \(pillLabel(for: vsyncMode))\n", stderr)
                 ThermalPacing.shared.userChose()
                 madeira_set_vsync_locked(vsyncMode)
-                ProMotionIntent.apply(mode: vsyncMode)
+                if !ObeliskLinuxSession.shared.isGameSession { ProMotionIntent.apply(mode: vsyncMode) }
             }
     }
 
@@ -507,11 +531,11 @@ struct FPSOverlay: View {
         }
     }
 
-    /// The jetsam warning: iOS ends Madeira at its memory limit (memLimitMB) and sends a memory warning before that
+    /// The jetsam warning: iOS ends Madeira at 4096 MB and sends a memory warning before that
     /// (in the logs at about 670 to 820 MB left). True from 384 MB of headroom (memColor's
     /// orange and red tiers) and for 10 s after an iOS memory warning. The collapsed dot
     /// turns orange too, so the warning shows when the readout is hidden.
-    private var memoryLowNow: Bool { Self.lowMemPillEnabled && (memoryWarning || (memMB > 0 && memHeadroomMB <= 384)) }
+    private var memoryLowNow: Bool { Self.lowMemPillEnabled && (memoryWarning || (memMB > 0 && Self.jetsamLimitMB - memMB <= 384)) }
 
     /// Off with `env.MADEIRA_LOW_MEM_PILL = 0`.
     private static var lowMemPillEnabled: Bool { SteamSignIn.flag("MADEIRA_LOW_MEM_PILL", default: true) }
@@ -519,7 +543,7 @@ struct FPSOverlay: View {
     @ViewBuilder
     private var memoryPill: some View {
         if memoryLowNow {
-            let critical = memMB > 0 && memHeadroomMB <= 128
+            let critical = memMB > 0 && Self.jetsamLimitMB - memMB <= 128
             Text(critical ? "MEM!" : "LOW MEM")
                 .foregroundColor(.white)
                 .padding(.horizontal, 5)
@@ -562,16 +586,19 @@ struct FPSOverlay: View {
     private func startTimers() {
         stopTimers()
         let now = CFAbsoluteTimeGetCurrent()
-        let c = madeira_shown_frame_count()
+        let c = ObeliskLinuxSession.sessionShownFrames()
         samples = [(now, c)]
         presentCount = c
         vsyncMode = madeira_get_vsync_locked()
-        ProMotionIntent.apply(mode: vsyncMode)
+        if !ObeliskLinuxSession.shared.isGameSession { ProMotionIntent.apply(mode: vsyncMode) }
 
         // 100ms sampling — keeps the buffer fresh
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             let t = CFAbsoluteTimeGetCurrent()
-            let cur = madeira_shown_frame_count()
+            let cur = ObeliskLinuxSession.sessionShownFrames()
+            // ml1304: only a changing counter means the title is drawing.
+            if cur != presentCount { lastPresentAt = Date() }
+            stalledFor = madeiraFPSStallOn ? (lastPresentAt.map { Date().timeIntervalSince($0) } ?? 0) : 0
             samples.append((t, cur))
             if samples.count > bufferCapacity { samples.removeFirst() }
             presentCount = cur
@@ -579,13 +606,11 @@ struct FPSOverlay: View {
 
         // 250ms display refresh — computes adaptive-window FPS
         memMB = readFootprintMB()
-        memHeadroomMB = readHeadroomMB(footprintMB: memMB)
         displayTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             fps = computeAdaptiveFPS()
             // ml606: piggybacks on the existing tick, so it costs one extra
             // task_info per 250ms and no additional SwiftUI invalidation.
             memMB = readFootprintMB()
-            memHeadroomMB = readHeadroomMB(footprintMB: memMB)
             thermalState = ProcessInfo.processInfo.thermalState
             if memoryWarning && CFAbsoluteTimeGetCurrent() > memoryWarningUntil { memoryWarning = false }
         }

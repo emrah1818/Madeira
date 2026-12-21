@@ -312,6 +312,83 @@ enum MadeiraDock {
         return libraries
     }
 
+    // MARK: (steam-update-hold)
+
+    /// (steam-update-hold) Valve's client, which Dock loads, schedules updates for every installed
+    /// game whose install record says `AutoUpdateBehavior 0` ("always keep updated"), also while
+    /// another game runs, and rewrites those records when it does. With the switch on, each record
+    /// that still has the standard `"AutoUpdateBehavior"\t\t"0"` gets that one byte changed to `1`
+    /// ("only update this game when I launch it"). Nothing else in the file is touched: no rewrite,
+    /// no rename, no size change. Every changed record is listed in Documents/steam-update-hold.txt;
+    /// with the switch off (the default) the listed records get the byte back and the list goes.
+    /// A record with a NUL byte, one that does not parse, or one without exactly one standard
+    /// line is left alone. Runs before the Wine session starts, so the client is not running.
+    static let updateHoldListName = "steam-update-hold.txt"
+
+    /// Where the one value byte is, when the record is clean and has the line exactly once.
+    static func updateHoldOffset(in data: Data, value: UInt8) -> Int? {
+        guard data.count <= 1 << 20, !data.contains(0) else { return nil }
+        let key = Data("\"AutoUpdateBehavior\"".utf8)
+        let line = key + Data("\t\t\"".utf8) + Data([value]) + Data("\"".utf8)
+        guard let hit = data.range(of: line), let first = data.range(of: key),
+              data.range(of: key, in: first.upperBound..<data.endIndex) == nil else { return nil }
+        return hit.upperBound - 2 - data.startIndex
+    }
+
+    /// Changes one byte in place, only if it still holds `from`. Flushed before close.
+    private static func updateHoldFlip(_ path: String, at offset: Int, from: UInt8, to: UInt8) -> Bool {
+        let fd = open(path, O_RDWR)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var byte: UInt8 = 0
+        guard pread(fd, &byte, 1, off_t(offset)) == 1, byte == from else { return false }
+        byte = to
+        guard pwrite(fd, &byte, 1, off_t(offset)) == 1 else { return false }
+        if fcntl(fd, F_FULLFSYNC) != 0 { fsync(fd) }
+        return true
+    }
+
+    static func syncUpdateHold(drive: URL, enabled: Bool, log: (String) -> Void) {
+        let fm = FileManager.default
+        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let listURL = documents.appendingPathComponent(updateHoldListName)
+        let before = Set((try? String(contentsOf: listURL, encoding: .utf8))?
+            .split(separator: "\n").map(String.init).filter { !$0.isEmpty } ?? [])
+        if !enabled && before.isEmpty { return }   // off and nothing to undo: no file is read
+        var held = before
+        var changed = 0, left = 0
+        if enabled {
+            for library in steamLibraries(drive: drive).prefix(32) {
+                let folder = drive.appendingPathComponent(library, isDirectory: true)
+                guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
+                for file in names.sorted().prefix(2000) where file.hasPrefix("appmanifest_") && file.hasSuffix(".acf") {
+                    let url = folder.appendingPathComponent(file)
+                    guard let data = try? Data(contentsOf: url), game(manifest: data, library: library) != nil,
+                          let at = updateHoldOffset(in: data, value: UInt8(ascii: "0")) else { left += 1; continue }
+                    if updateHoldFlip(url.path, at: at, from: UInt8(ascii: "0"), to: UInt8(ascii: "1")) {
+                        held.insert(library + "/" + file); changed += 1
+                    } else { left += 1 }
+                }
+            }
+            log("[steam-update-hold] on: \(changed) install record(s) set to update only at launch, \(left) left as they are, \(held.count) held in all")
+        } else {
+            for relative in before.sorted() {
+                let url = drive.appendingPathComponent(relative)
+                // Not readable now (drive unplugged): stays listed for the next start.
+                guard let data = try? Data(contentsOf: url) else { left += 1; continue }
+                if let at = updateHoldOffset(in: data, value: UInt8(ascii: "1")) {
+                    guard updateHoldFlip(url.path, at: at, from: UInt8(ascii: "1"), to: UInt8(ascii: "0")) else { left += 1; continue }
+                    changed += 1
+                }
+                held.remove(relative)   // put back, or no longer the line Madeira set
+            }
+            log("[steam-update-hold] off: \(changed) install record(s) put back to always update, \(left) not reachable yet")
+        }
+        guard held != before else { return }
+        if held.isEmpty { try? fm.removeItem(at: listURL) }
+        else { try? (held.sorted().joined(separator: "\n") + "\n").write(to: listURL, atomically: true, encoding: .utf8) }
+    }
+
     /// "C:\\Games\\SteamLibrary" -> "Games/SteamLibrary/steamapps" (C: only).
     static func libraryRelative(_ windowsPath: String) -> String? {
         let path = windowsPath.replacingOccurrences(of: "\\", with: "/")

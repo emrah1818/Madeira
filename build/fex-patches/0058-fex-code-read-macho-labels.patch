@@ -1,0 +1,41 @@
+diff --git a/FEXCore/Source/Utils/GuestCodeRead.cpp b/FEXCore/Source/Utils/GuestCodeRead.cpp
+index 5f5d845..2e5a8d8 100644
+--- a/FEXCore/Source/Utils/GuestCodeRead.cpp
++++ b/FEXCore/Source/Utils/GuestCodeRead.cpp
+@@ -13,6 +13,12 @@ bool Enabled = false;
+ #ifdef __arm64ec__
+ #pragma clang diagnostic ignored "-Winline-asm"
+ #endif
++// Mach-O (iOS) gives C names a leading "_"; the labels in Read must carry it too.
++#ifdef __APPLE__
++#define FEX_CODE_READ_SYM(name) "_" #name
++#else
++#define FEX_CODE_READ_SYM(name) #name
++#endif
+ extern "C" {
+ // Positions inside Read, not functions.
+ extern const char FEXGuestCodeReadBegin[] __attribute__((visibility("hidden")));
+@@ -22,10 +28,10 @@ extern const char FEXGuestCodeReadFault[] __attribute__((visibility("hidden")));
+ // No stack use and x30 untouched throughout, so that HandleFault only has to move the PC.
+ // Only registers that ARM64EC code may use freely.
+ FEX_DEFAULT_VISIBILITY FEX_NAKED bool Read(void* Dst, const void* Src, size_t Size) {
+-  __asm volatile(R"(
+-    .globl FEXGuestCodeReadBegin;
+-    .globl FEXGuestCodeReadFault;
+-    FEXGuestCodeReadBegin:
++  __asm volatile(".globl " FEX_CODE_READ_SYM(FEXGuestCodeReadBegin) ";\n"
++                 ".globl " FEX_CODE_READ_SYM(FEXGuestCodeReadFault) ";\n"
++                 FEX_CODE_READ_SYM(FEXGuestCodeReadBegin) ":\n"
++                 R"(
+       subs x2, x2, #16;
+       b.lo 2f;
+     1:
+@@ -44,7 +50,7 @@ FEX_DEFAULT_VISIBILITY FEX_NAKED bool Read(void* Dst, const void* Src, size_t Si
+     4:
+       mov w0, #1;
+       ret;
+-    FEXGuestCodeReadFault:
++    )" FEX_CODE_READ_SYM(FEXGuestCodeReadFault) R"(:
+       mov w0, #0;
+       ret;
+     )" ::

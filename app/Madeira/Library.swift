@@ -552,6 +552,10 @@ struct LibraryEntry: Codable, Identifiable {
     /// Experimental MetalFX frame interpolation between the game's frames
     /// (DXMT's present path, MADEIRA_FRAMEGEN); nil = off.
     var frameGeneration: Bool?
+    /// port-221 [dlss-route]: a game's DLSS calls run on MetalFX Temporal through DXMT's
+    /// NGX (nvngx.dll). Needs the NVIDIA vendor extension, so it turns that on for the
+    /// session as "Report an NVIDIA GPU" does; nil = off.
+    var dlssBridge: Bool?
     /// MetalFX spatial upscaling factor (Display › MetalFX upscaling: 1.5 or 2;
     /// nil = off), passed on as this game's `metalfx-upscale` line.
     var metalFXUpscale: Double?
@@ -1104,7 +1108,8 @@ struct LibraryEntry: Codable, Identifiable {
         // registry adapter. Set or unset, so one game's choice never leaks into
         // the next session; when set, it wins over madeira.cfg's lines for the
         // same keys (ml1184's per-launch list in WineProcessBridge.m).
-        if reportNVIDIA == true {
+        if dlssBridge == true { setenv("MADEIRA_DLSS_BRIDGE", "1", 1) } else { unsetenv("MADEIRA_DLSS_BRIDGE") }
+        if reportNVIDIA == true || dlssBridge == true {
             setenv("DXMT_ENABLE_NVEXT", "1", 1)
             setenv("DXMT_WSI_MONITOR_IDENTITY", "1", 1)
             setenv("DXMT_WSI_MODE_TABLE", "1", 1)
@@ -3695,6 +3700,13 @@ struct LibraryDetail: View {
                 .padItem("gd-framegen", cornerRadius: 12, inset: -6) { entry.frameGeneration = entry.frameGeneration == true ? nil : true }
             if entry.frameGeneration == true {
                 Text("Adds a generated frame between real ones. More latency; the FPS limit is ignored.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            // port-221 [dlss-route]
+            Toggle("DLSS → MetalFX (experimental)", isOn: Binding(get: { entry.dlssBridge ?? false }, set: { entry.dlssBridge = $0 ? true : nil }))
+                .padItem("gd-dlss", cornerRadius: 12, inset: -6) { entry.dlssBridge = entry.dlssBridge == true ? nil : true }
+            if entry.dlssBridge == true {
+                Text("For games (or mods) with DLSS: their DLSS runs on MetalFX Temporal. The game sees an NVIDIA GPU. Pick DLSS in the game's own settings.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } header: { Text("Display") } footer: {

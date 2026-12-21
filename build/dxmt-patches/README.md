@@ -18,3 +18,5 @@ A patch must apply on the current `dxmt` pin. When the pin moves, rebase the
 patches onto it (or drop a patch the new pin already covers).
 
 0012 pass-time-trace-samplebuf (camhawk): the pass-time counter sample buffer asked for 131072 B (limit 32768), so the trace never started on A.A.U.; now 1024 slots.
+
+0024 framegen-pyramid-flow (port-221): frame generation's motion search runs coarse to fine over a 4-level luminance pyramid (after AMD FidelityFX FSR3 optical flow, MIT, as DroidDeck's DD-FG adapts it) with a 3x3 vector median, about +-240 px of motion at full size instead of +-48 px. Its kernels compile as their own library, so a failure leaves the single-level search. `env.MADEIRA_FRAMEGEN_PYRAMID = 0` goes back to the single level.

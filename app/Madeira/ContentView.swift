@@ -186,6 +186,7 @@ final class MetalHostView: UIView {
     static func withoutExperimental(_ entry: LibraryEntry) -> LibraryEntry {
         var e = entry
         e.frameGeneration = nil
+        e.dlssBridge = nil
         if let config = e.config {
             let kept = config.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
                 let key = line.split(separator: "=").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -3912,7 +3913,7 @@ struct ContentView: View {
             // A library entry's "Report an NVIDIA GPU" (LibraryEntry.applyEnvironment):
             // DXGI's device id is the GeForce RTX 3060 win32u registers as the
             // display adapter (sysparams_ios.c), so every API names one GPU.
-            if profile?.reportNVIDIA == true {
+            if profile?.reportNVIDIA == true || profile?.dlssBridge == true {
                 dxmtOptions.append("dxgi.customDeviceId=2544")
                 logStore.log("DXMT config: dxgi.customDeviceId=2544 via Report an NVIDIA GPU")
             }

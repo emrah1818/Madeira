@@ -1,0 +1,220 @@
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index a08cc2d..e055214 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -4254,13 +4254,84 @@ static const char *g_fg_msl =
+   "  float2 uv = (float2(gid) + 0.5) / float2(motion.get_width(), motion.get_height());\n"
+   "  motion.write(float4(flow.sample(s, uv).rg * scale, 0, 0), gid);\n"
+   "}\n";
++  /* port-221 [framegen-pyramid]: coarse-to-fine block matching after AMD FidelityFX's
++   * FSR3 optical flow (MIT; the luminance pyramid, the SAD search around the coarser
++   * level's prediction and the scaled expansion), as DroidDeck's DD-FG (MIT) adapts it. */
++static const char *g_fg_msl_pyr =
++  "#include <metal_stdlib>\n"
++  "using namespace metal;\n"
++  "kernel void fg_down(texture2d<float, access::read> src [[texture(0)]],\n"
++  "                    texture2d<float, access::write> dst [[texture(1)]],\n"
++  "                    uint2 gid [[thread_position_in_grid]]) {\n"
++  "  if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;\n"
++  "  uint2 hi = uint2(src.get_width() - 1, src.get_height() - 1), b = gid * 2;\n"
++  "  float v = src.read(min(b, hi)).r + src.read(min(b + uint2(1, 0), hi)).r\n"
++  "          + src.read(min(b + uint2(0, 1), hi)).r + src.read(min(b + uint2(1, 1), hi)).r;\n"
++  "  dst.write(float4(v * 0.25, 0, 0, 1), gid);\n"
++  "}\n"
++  "static float fg_sad(texture2d<float, access::read> cur, texture2d<float, access::read> prev,\n"
++  "                    int2 p, int2 d, int2 hi) {\n"
++  "  float sad = 0;\n"
++  "  for (int py = -2; py <= 2; py++)\n"
++  "    for (int px = -2; px <= 2; px++) {\n"
++  "      int2 a = clamp(p + int2(px, py), int2(0), hi);\n"
++  "      int2 b = clamp(p + int2(px, py) + d, int2(0), hi);\n"
++  "      sad += fabs(cur.read(uint2(a)).r - prev.read(uint2(b)).r);\n"
++  "    }\n"
++  "  return sad;\n"
++  "}\n"
++  "kernel void fg_pflow(texture2d<float, access::read> cur [[texture(0)]],\n"
++  "                     texture2d<float, access::read> prev [[texture(1)]],\n"
++  "                     texture2d<float, access::sample> coarse [[texture(2)]],\n"
++  "                     texture2d<float, access::write> flow [[texture(3)]],\n"
++  "                     constant int2 &cfg [[buffer(0)]],\n"
++  "                     uint2 gid [[thread_position_in_grid]]) {\n"
++  "  int W = cur.get_width(), H = cur.get_height(), R = cfg.y;\n"
++  "  if ((int)gid.x >= W || (int)gid.y >= H) return;\n"
++  "  constexpr sampler s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
++  "  int2 p = int2(gid), hi = int2(W - 1, H - 1);\n"
++  "  float2 uv = (float2(gid) + 0.5) / float2(W, H);\n"
++  "  int2 pred = cfg.x ? int2(round(coarse.sample(s, uv).rg * 2.0)) : int2(0);\n"
++  "  int2 bd = int2(0);\n"
++  "  float best = fg_sad(cur, prev, p, bd, hi) + 0.01;\n"
++  "  for (int dy = -R; dy <= R; dy++)\n"
++  "    for (int dx = -R; dx <= R; dx++) {\n"
++  "      int2 d = pred + int2(dx, dy);\n"
++  "      float sad = fg_sad(cur, prev, p, d, hi) + 0.003 * float(abs(dx) + abs(dy));\n"
++  "      if (sad < best) { best = sad; bd = d; }\n"
++  "    }\n"
++  "  flow.write(float4(float2(bd), 0, 0), gid);\n"
++  "}\n"
++  "kernel void fg_median(texture2d<float, access::read> src [[texture(0)]],\n"
++  "                      texture2d<float, access::write> dst [[texture(1)]],\n"
++  "                      uint2 gid [[thread_position_in_grid]]) {\n"
++  "  int W = src.get_width(), H = src.get_height();\n"
++  "  if ((int)gid.x >= W || (int)gid.y >= H) return;\n"
++  "  float2 v[9]; int n = 0;\n"
++  "  for (int y = -1; y <= 1; y++)\n"
++  "    for (int x = -1; x <= 1; x++)\n"
++  "      v[n++] = src.read(uint2(clamp(int2(gid) + int2(x, y), int2(0), int2(W - 1, H - 1)))).rg;\n"
++  "  float2 best = v[4]; float bs = 1e9;\n"
++  "  for (int i = 0; i < 9; i++) {\n"
++  "    float d = 0;\n"
++  "    for (int j = 0; j < 9; j++) d += fabs(v[i].x - v[j].x) + fabs(v[i].y - v[j].y);\n"
++  "    if (d < bs) { bs = d; best = v[i]; }\n"
++  "  }\n"
++  "  dst.write(float4(best, 0, 0), gid);\n"
++  "}\n";
+ 
++#define MADEIRA_FG_LEVELS 4
+ static struct {
+   NSUInteger w, h;
+   MTLPixelFormat fmt;
+   id interp;                                 /* id<MTLFXFrameInterpolator> */
+   id<MTLTexture> hist[2], luma[2], flow, motion, depth, out;
+   id<MTLComputePipelineState> k_luma, k_flow, k_motion;
++  /* port-221 [framegen-pyramid]: levels 1..levels-1 of the luma pyramid per bank
++   * (level 0 is luma[]), the flow of each level and the median-filtered result. */
++  id<MTLComputePipelineState> k_down, k_pflow, k_median;
++  id<MTLTexture> pyr[2][MADEIRA_FG_LEVELS], lflow[MADEIRA_FG_LEVELS], mflow;
++  int levels, pyramid;
+   int cur, have_prev, dead;
+   uint64_t last_abs;
+   double dt;
+@@ -4273,6 +4344,12 @@ static void madeira_fg_release(void) {
+     [g_fg.hist[i] release]; g_fg.hist[i] = nil;
+     [g_fg.luma[i] release]; g_fg.luma[i] = nil;
+   }
++  for (i = 0; i < MADEIRA_FG_LEVELS; i++) {
++    [g_fg.pyr[0][i] release]; [g_fg.pyr[1][i] release]; [g_fg.lflow[i] release];
++    g_fg.pyr[0][i] = g_fg.pyr[1][i] = g_fg.lflow[i] = nil;
++  }
++  [g_fg.mflow release]; g_fg.mflow = nil;
++  g_fg.levels = 0;
+   [g_fg.flow release]; [g_fg.motion release]; [g_fg.depth release]; [g_fg.out release];
+   g_fg.flow = g_fg.motion = g_fg.depth = g_fg.out = nil;
+   [g_fg.interp release]; g_fg.interp = nil;
+@@ -4303,7 +4380,29 @@ static int madeira_fg_setup(id<MTLDevice> dev, id<MTLTexture> src) {
+     g_fg.k_luma = [dev newComputePipelineStateWithFunction:f1 error:&err];
+     g_fg.k_flow = [dev newComputePipelineStateWithFunction:f2 error:&err];
+     g_fg.k_motion = [dev newComputePipelineStateWithFunction:f3 error:&err];
+-    [f1 release]; [f2 release]; [f3 release]; [lib release];
++    [f1 release]; [f2 release]; [f3 release];
++    {
++      /* port-221 [framegen-pyramid]: on unless MADEIRA_FRAMEGEN_PYRAMID = 0 (the single-level search). */
++      const char *e = getenv("MADEIRA_FRAMEGEN_PYRAMID");
++      /* its own library: a compile error here leaves the single-level search working */
++      NSError *perr = nil;
++      id<MTLLibrary> plib = (e && e[0] == '0') ? nil
++          : [dev newLibraryWithSource:[NSString stringWithUTF8String:g_fg_msl_pyr] options:nil error:&perr];
++      if (!plib && !(e && e[0] == '0'))
++        dprintf(STDERR_FILENO, "[framegen] pyramid shader compile failed: %s\n", perr ? perr.description.UTF8String : "?");
++      id<MTLFunction> f4 = [plib newFunctionWithName:@"fg_down"], f5 = [plib newFunctionWithName:@"fg_pflow"],
++                      f6 = [plib newFunctionWithName:@"fg_median"];
++      [plib release];
++      if (f4) g_fg.k_down = [dev newComputePipelineStateWithFunction:f4 error:&err];
++      if (f5) g_fg.k_pflow = [dev newComputePipelineStateWithFunction:f5 error:&err];
++      if (f6) g_fg.k_median = [dev newComputePipelineStateWithFunction:f6 error:&err];
++      [f4 release]; [f5 release]; [f6 release];
++      g_fg.pyramid = !(e && e[0] == '0') && g_fg.k_down && g_fg.k_pflow && g_fg.k_median;
++      dprintf(STDERR_FILENO, "[framegen] motion search: %s\n",
++              g_fg.pyramid ? "pyramid (coarse to fine, MADEIRA_FRAMEGEN_PYRAMID=0 for the single level)"
++                           : "single level");
++    }
++    [lib release];
+     if (!g_fg.k_luma || !g_fg.k_flow || !g_fg.k_motion) {
+       dprintf(STDERR_FILENO, "[framegen] pipeline creation failed -- off\n");
+       g_fg.dead = 1;
+@@ -4346,6 +4445,25 @@ static int madeira_fg_setup(id<MTLDevice> dev, id<MTLTexture> src) {
+       g_fg.luma[i] = madeira_fg_tex(dev, MTLPixelFormatR16Float, lw, lh, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+     }
+     g_fg.flow = madeira_fg_tex(dev, MTLPixelFormatRG16Float, lw, lh, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
++    if (g_fg.pyramid) {
++      MTLTextureUsage rw = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
++      NSUInteger w = lw, h = lh;
++      int l, ok = 1;
++      g_fg.lflow[0] = madeira_fg_tex(dev, MTLPixelFormatRG16Float, w, h, rw);
++      g_fg.mflow = g_fg.flow;   /* the median result is the flow the motion pass reads */
++      [g_fg.mflow retain];
++      ok = g_fg.lflow[0] != nil;
++      for (l = 1; l < MADEIRA_FG_LEVELS && ok; l++) {
++        w = (w + 1) / 2; h = (h + 1) / 2;
++        if (w < 8 || h < 8) break;
++        g_fg.pyr[0][l] = madeira_fg_tex(dev, MTLPixelFormatR16Float, w, h, rw);
++        g_fg.pyr[1][l] = madeira_fg_tex(dev, MTLPixelFormatR16Float, w, h, rw);
++        g_fg.lflow[l] = madeira_fg_tex(dev, MTLPixelFormatRG16Float, w, h, rw);
++        ok = g_fg.pyr[0][l] && g_fg.pyr[1][l] && g_fg.lflow[l];
++      }
++      g_fg.levels = ok ? l : 0;
++      if (!ok) g_fg.pyramid = 0;
++    }
+     g_fg.motion = madeira_fg_tex(dev, MTLPixelFormatRG16Float, g_fg.w, g_fg.h, fi.motionTextureUsage | MTLTextureUsageShaderWrite);
+     g_fg.depth = madeira_fg_tex(dev, MTLPixelFormatDepth32Float, g_fg.w, g_fg.h, fi.depthTextureUsage | MTLTextureUsageRenderTarget);
+     g_fg.out = madeira_fg_tex(dev, g_fg.fmt, g_fg.w, g_fg.h, fi.outputTextureUsage | MTLTextureUsageShaderRead);
+@@ -4356,8 +4474,9 @@ static int madeira_fg_setup(id<MTLDevice> dev, id<MTLTexture> src) {
+       g_fg.dead = 1;
+       return 0;
+     }
+-    dprintf(STDERR_FILENO, "[framegen] interpolator ready: %lux%lu fmt %lu, motion search on %lux%lu\n",
+-            (unsigned long)g_fg.w, (unsigned long)g_fg.h, (unsigned long)g_fg.fmt, (unsigned long)lw, (unsigned long)lh);
++    dprintf(STDERR_FILENO, "[framegen] interpolator ready: %lux%lu fmt %lu, motion search on %lux%lu, %d level(s)\n",
++            (unsigned long)g_fg.w, (unsigned long)g_fg.h, (unsigned long)g_fg.fmt, (unsigned long)lw, (unsigned long)lh,
++            g_fg.pyramid ? g_fg.levels : 1);
+     return 1;
+   }
+   dprintf(STDERR_FILENO, "[framegen] needs iOS 26 -- off\n");
+@@ -4400,16 +4519,48 @@ static int madeira_fg_present_inner(id<MTLCommandBuffer> cb, id<CAMetalDrawable>
+     [enc setTexture:g_fg.hist[ni] atIndex:0];
+     [enc setTexture:g_fg.luma[ni] atIndex:1];
+     madeira_fg_dispatch(enc, g_fg.k_luma, g_fg.luma[ni].width, g_fg.luma[ni].height);
++    if (g_fg.pyramid) {   /* port-221 [framegen-pyramid]: this frame's levels, also on the first frame */
++      int l;
++      for (l = 1; l < g_fg.levels; l++) {
++        [enc setTexture:(l == 1 ? g_fg.luma[ni] : g_fg.pyr[ni][l - 1]) atIndex:0];
++        [enc setTexture:g_fg.pyr[ni][l] atIndex:1];
++        madeira_fg_dispatch(enc, g_fg.k_down, g_fg.pyr[ni][l].width, g_fg.pyr[ni][l].height);
++      }
++    }
+     if (have_prev) {
+       int radius = (int)madeira_fg_envf("MADEIRA_FRAMEGEN_RADIUS", 6.0f);
+       float scale = 8.0f * madeira_fg_envf("MADEIRA_FRAMEGEN_MVSIGN", 1.0f);
+       if (radius < 1) radius = 1;
+       if (radius > 16) radius = 16;
++      if (g_fg.pyramid) {
++        /* port-221 [framegen-pyramid]: the previous frame's levels were built when it
++         * was current; build this frame's, then search from the coarsest level down,
++         * each around twice the coarser level's vector (about +-240 px at full size
++         * with 4 levels, against +-48 px for the single level), then a 3x3 vector median. */
++        int l, pr = radius < 2 ? radius : 2;
++        g_fg.pyr[ni][0] = g_fg.luma[ni];
++        g_fg.pyr[g_fg.cur][0] = g_fg.luma[g_fg.cur];
++        for (l = g_fg.levels - 1; l >= 0; l--) {
++          int cfg[2] = { l < g_fg.levels - 1, l == g_fg.levels - 1 ? (radius < 3 ? radius : 3) : pr };
++          [enc setTexture:g_fg.pyr[ni][l] atIndex:0];
++          [enc setTexture:g_fg.pyr[g_fg.cur][l] atIndex:1];
++          [enc setTexture:(l < g_fg.levels - 1 ? g_fg.lflow[l + 1] : g_fg.flow) atIndex:2];   /* unread on the coarsest */
++          [enc setTexture:g_fg.lflow[l] atIndex:3];
++          [enc setBytes:cfg length:sizeof cfg atIndex:0];
++          madeira_fg_dispatch(enc, g_fg.k_pflow, g_fg.lflow[l].width, g_fg.lflow[l].height);
++        }
++        g_fg.pyr[ni][0] = nil;   /* level 0 is luma[], owned there */
++        g_fg.pyr[g_fg.cur][0] = nil;
++        [enc setTexture:g_fg.lflow[0] atIndex:0];
++        [enc setTexture:g_fg.flow atIndex:1];
++        madeira_fg_dispatch(enc, g_fg.k_median, g_fg.flow.width, g_fg.flow.height);
++      } else {
+       [enc setTexture:g_fg.luma[ni] atIndex:0];
+       [enc setTexture:g_fg.luma[g_fg.cur] atIndex:1];
+       [enc setTexture:g_fg.flow atIndex:2];
+       [enc setBytes:&radius length:sizeof radius atIndex:0];
+       madeira_fg_dispatch(enc, g_fg.k_flow, g_fg.flow.width, g_fg.flow.height);
++      }
+       [enc setTexture:g_fg.flow atIndex:0];
+       [enc setTexture:g_fg.motion atIndex:1];
+       [enc setBytes:&scale length:sizeof scale atIndex:0];

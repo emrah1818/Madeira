@@ -42,6 +42,9 @@ for arch in arm64ec aarch64; do
             -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
             "${link[@]+"${link[@]}"}"
     fi
+    # port-221 [dlss-route]: DXMT's NGX (nvngx.dll) runs a game's DLSS calls on MetalFX Temporal.
+    # Also set on a build directory from before this option, so a reused one builds it too.
+    [ "$arch" != arm64ec ] || SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson configure "$B" -Denable_nvngx=true
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C "$B" -j "$JOBS"
     DEST="$R/app/Madeira/$arch-windows"
     for m in d3d11/d3d11.dll dxgi/dxgi.dll d3d10/d3d10core.dll winemetal/winemetal.dll; do
@@ -50,7 +53,11 @@ for arch in arm64ec aarch64; do
         "$TC/$arch-w64-mingw32-strip" --strip-debug -o "$DEST/$(basename "$m")" "$B/src/$m"
     done
     if [ "$arch" = arm64ec ]; then
-        for pair in 'd3d9/d3d9.dll:d3d9.dll' 'nvapi/nvapi64.dll:nvapi64.dll'; do
+        # port-221 [dlss-route]: the NGX SDK in a game loads _nvngx.dll from the folder that
+        # HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore FullPath names (DXMT's dxgi sets it to
+        # C:\Windows\System32 when DXMT_ENABLE_NVEXT = 1); some games and add-ons load nvngx.dll.
+        for pair in 'd3d9/d3d9.dll:d3d9.dll' 'nvapi/nvapi64.dll:nvapi64.dll' \
+                    'nvngx/nvngx.dll:nvngx.dll' 'nvngx/nvngx.dll:_nvngx.dll'; do
             "$TC/$arch-w64-mingw32-strip" --strip-debug -o "$DEST/${pair#*:}" "$B/src/${pair%:*}"
         done
     fi

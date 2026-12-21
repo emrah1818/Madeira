@@ -684,7 +684,7 @@ enum FPSOverlayFenceMode {
         Row(id: "Base", value: "Madeira Nightly 0.2.221 + 0.2.209 Upgrade changes"),
         Row(id: "Wine", value: "11.22 (test/wine-219) + 16 Wine 12.0-rc2 fixes"),
         Row(id: "FEX", value: "FEX-2611.1-212 + Madeira patches"),
-        Row(id: "DXMT", value: "queue/dxmt-1206 + patches 0001-0023"),
+        Row(id: "DXMT", value: "queue/dxmt-1206 + patches 0001-0024"),
     ]
 
     /// Optional engine switches worth knowing about in a test (madeira.cfg / the game's config).
@@ -693,6 +693,8 @@ enum FPSOverlayFenceMode {
         ("MADEIRA_DXMT_MAX_FRAME_LATENCY", "DXMT frame latency"),
         ("FEX_DISKCACHE", "FEX code cache"),
         ("MADEIRA_FRAMEGEN", "Frame generation"),
+        ("MADEIRA_FRAMEGEN_PYRAMID", "Frame generation: pyramid motion search"),
+        ("MADEIRA_DLSS_BRIDGE", "DLSS → MetalFX"),
         ("DXMT_ENABLE_NVEXT", "Report an NVIDIA GPU"),
         ("MADEIRA_THERMAL_CAP", "Thermal FPS cap"),
         ("MADEIRA_FPS_CAP", "Fixed FPS cap"),

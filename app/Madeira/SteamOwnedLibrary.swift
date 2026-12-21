@@ -1037,6 +1037,16 @@ final class SteamOwnedLibrary: ObservableObject {
     /// Compares the game's cloud saves with the prefix and returns what to do
     /// about the differences. Reads only (it records files found identical).
     @discardableResult
+    /// port-221 [cloud-recheck]: env.MADEIRA_STEAM_CLOUD_RECHECK = 0 turns the second look off.
+    static var cloudRecheck: Bool { SteamSignIn.flag("MADEIRA_STEAM_CLOUD_RECHECK", default: true) }
+
+    /// Whether the account and the folders a cloud comparison reads were there, without paths or IDs.
+    nonisolated static func cloudFolderNote(steamID: UInt64, remote: URL, user: URL) -> String {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(atPath: remote.path))?.count
+        return "account=\(steamID & 0xFFFF_FFFF == 0 ? 0 : 1) remote-folder=\(files == nil ? 0 : 1) remote-entries=\(files ?? 0) user-folder=\(fm.fileExists(atPath: user.path) ? 1 : 0)"
+    }
+
     func checkCloud(_ appID: Int) async -> SteamCloudPlan? {
         guard Self.cloudEnabled, signedIn, !cloudBlocked else { return nil }
         guard !deleting.contains(appID), GameMover.shared.moving == nil else { return nil }
@@ -1046,23 +1056,50 @@ final class SteamOwnedLibrary: ObservableObject {
         checkingSince[appID] = Date()
         defer { checkingSince[appID] = nil }
         do {
-            guard let context = try await cloudContext(appID) else {
+            guard var context = try await cloudContext(appID) else {
                 state.phase = .failed(Self.cloudNoFolders); cloud[appID] = state; return nil
             }
             let listing = try await cloudListing(appID)
-            let saveFiles = context.info.saveFiles, paths = context.paths, drive = Self.drive
-            let result = try await Task.detached(priority: .utility) { () -> (SteamCloudAudit, String?) in
-                let audit = try SteamCloudAudit.run(listing: listing, saveFiles: saveFiles, paths: paths)
-                // Every cloud file missing and nothing local: the game may keep its saves elsewhere.
-                var elsewhere: String?
-                if audit.cloudFiles > 0, audit.count(.cloudOnly) == audit.cloudFiles, audit.count(.localOnly) == 0,
-                   let first = audit.entries.first {
-                    elsewhere = SteamCloudAudit.findElsewhere(cloudPath: first.path, drive: drive) ?? "(not found)"
-                }
-                return (audit, elsewhere)
-            }.value
+            let drive = Self.drive
+            var saveFiles = context.info.saveFiles, paths = context.paths
+            func runAudit(_ saveFiles: [SteamAppInfo.SaveFile], _ paths: SteamCloudPaths) async throws -> (SteamCloudAudit, String?) {
+                try await Task.detached(priority: .utility) { () -> (SteamCloudAudit, String?) in
+                    let audit = try SteamCloudAudit.run(listing: listing, saveFiles: saveFiles, paths: paths)
+                    // Every cloud file missing and nothing local: the game may keep its saves elsewhere.
+                    var elsewhere: String?
+                    if audit.cloudFiles > 0, audit.count(.cloudOnly) == audit.cloudFiles, audit.count(.localOnly) == 0,
+                       let first = audit.entries.first {
+                        elsewhere = SteamCloudAudit.findElsewhere(cloudPath: first.path, drive: drive) ?? "(not found)"
+                    }
+                    return (audit, elsewhere)
+                }.value
+            }
+            var result = try await runAudit(saveFiles, paths)
+            /* port-221 [cloud-recheck]: on 2026-12-19 a start 7 s after iOS ended Madeira in a game
+             * reported all 9 of Digimon's cloud saves missing on the device (missing-local=9), although
+             * they were the same 3 minutes before and the game read them normally right after. When every
+             * cloud file is missing, wait 2 s, work out the folders again and compare once more before
+             * asking. Logs only whether the account and the folders were there, never paths or IDs.
+             * env.MADEIRA_STEAM_CLOUD_RECHECK = 0 turns this off. */
+            if Self.cloudRecheck, result.0.cloudFiles > 0, result.0.count(.cloudOnly) == result.0.cloudFiles {
+                let remote = paths.remoteFolder
+                let first = Self.cloudFolderNote(steamID: paths.steamID, remote: remote, user: paths.userFolder)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if let again = try await cloudContext(appID) { context = again }
+                saveFiles = context.info.saveFiles; paths = context.paths
+                result = try await runAudit(saveFiles, paths)
+                let second = Self.cloudFolderNote(steamID: paths.steamID, remote: paths.remoteFolder, user: paths.userFolder)
+                SteamLog.event("[steam-cloud] app=\(appID) recheck: all \(result.0.cloudFiles) cloud files were missing; first \(first); after 2 s \(second) missing-local=\(result.0.count(.cloudOnly)) same=\(result.0.count(.same)) folder-changed=\(remote != paths.remoteFolder ? 1 : 0)")
+            }
             _ = try paths.validateInstallURL(paths.installFolder)
             let audit = result.0
+            // port-221 [save-snapshots]: copy this device's saves before a sync may replace them.
+            if SteamSaveSnapshots.enabled, !inSession {
+                let snapshotPaths = paths
+                _ = await Task.detached(priority: .utility) {
+                    SteamSaveSnapshots.take(appID, files: SteamSaveSnapshots.localFiles(audit, paths: snapshotPaths), reason: "before-sync")
+                }.value
+            }
             // Valve's client in a session shows the game only the files its list
             // names (SteamRemoteCache); not while that client runs.
             if !Self.cloudRemoteCache {
@@ -1909,3 +1946,144 @@ final class SteamOwnedLibrary: ObservableObject {
 
 /// The external drive Steam downloads go to is not connected.
 struct SteamDriveMissing: Error { let name: String }
+
+// MARK: - port-221 [save-snapshots]
+
+/// One copy of a game's saves on this device, kept in Files › Madeira › Save Snapshots.
+struct SteamSaveSnapshot: Identifiable, Hashable, Sendable {
+    let id: String          // the folder name: its time
+    let url: URL
+    let date: Date
+    let files: Int
+    let bytes: UInt64
+}
+
+/// port-221 [save-snapshots]: before Madeira compares a game's saves with Steam Cloud (at every
+/// start and every sync, so before any download replaces a file), it copies the saves on this
+/// device to Save Snapshots/<App ID>/<time>/ with a manifest; a copy equal to the newest one is not
+/// made again, and the newest 5 are kept. A snapshot can be put back from the game's page (the saves
+/// there now are copied first). env.MADEIRA_SAVE_SNAPSHOTS = 0 turns this off.
+enum SteamSaveSnapshots {
+    static let keep = 5
+    static var enabled: Bool { SteamSignIn.flag("MADEIRA_SAVE_SNAPSHOTS", default: true) }
+
+    struct Manifest: Codable {
+        struct File: Codable { var path: String; var file: String; var size: UInt64; var sha: String }
+        var appID: Int
+        var reason: String
+        var files: [File]
+    }
+
+    static var folder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Save Snapshots", isDirectory: true)
+    }
+    static func folder(_ appID: Int) -> URL { folder.appendingPathComponent("\(appID)", isDirectory: true) }
+
+    private static func stamp() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return f.string(from: Date())
+    }
+
+    /// The local files of a comparison: (cloud path, file on this device).
+    static func localFiles(_ audit: SteamCloudAudit, paths: SteamCloudPaths) -> [(path: String, url: URL)] {
+        audit.entries.compactMap { entry in
+            guard entry.kind != .cloudOnly, let place = paths.location(cloudPath: entry.path),
+                  let url = try? paths.resolve(base: place.base, parts: place.parts),
+                  FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return (path: entry.path, url: url)
+        }
+    }
+
+    private static func manifest(_ dir: URL) -> Manifest? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")), data.count <= 8 << 20 else { return nil }
+        return try? JSONDecoder().decode(Manifest.self, from: data)
+    }
+
+    /// The snapshots of a game, newest first.
+    static func list(_ appID: Int) -> [SteamSaveSnapshot] {
+        let root = folder(appID)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.sorted(by: >).compactMap { name in
+            let dir = root.appendingPathComponent(name, isDirectory: true)
+            guard let m = manifest(dir) else { return nil }
+            let date = (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            return SteamSaveSnapshot(id: name, url: dir, date: date, files: m.files.count, bytes: m.files.reduce(0) { $0 + $1.size })
+        }
+    }
+
+    /// Copies the given saves unless they equal the newest snapshot; keeps the newest `keep`.
+    /// Returns the files copied (0: nothing new, or nothing to copy).
+    @discardableResult
+    static func take(_ appID: Int, files: [(path: String, url: URL)], reason: String) -> Int {
+        guard enabled, !files.isEmpty else { return 0 }
+        let fm = FileManager.default
+        var entries: [Manifest.File] = []
+        var sources: [URL] = []
+        for (index, item) in files.enumerated() {
+            guard let sha = SteamCloudAudit.sha1(of: item.url),
+                  let size = (try? item.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { continue }
+            entries.append(.init(path: item.path, file: "\(index)", size: UInt64(max(size, 0)), sha: SteamCloudPlan.hex(sha)))
+            sources.append(item.url)
+        }
+        guard !entries.isEmpty else { return 0 }
+        func key(_ list: [Manifest.File]) -> [String] { list.map { $0.path.lowercased() + "|" + $0.sha }.sorted() }
+        if let newest = list(appID).first, let m = manifest(newest.url), key(m.files) == key(entries) { return 0 }
+        let dir = folder(appID).appendingPathComponent(stamp() + "_" + reason, isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir.appendingPathComponent("files", isDirectory: true), withIntermediateDirectories: true)
+            for (entry, source) in zip(entries, sources) {
+                try fm.copyItem(at: source, to: dir.appendingPathComponent("files/" + entry.file))
+            }
+            let data = try JSONEncoder().encode(Manifest(appID: appID, reason: reason, files: entries))
+            try data.write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
+        } catch {
+            try? fm.removeItem(at: dir)
+            SteamLog.event("[save-snapshots] app=\(appID) copy failed: \(type(of: error))")
+            return 0
+        }
+        for old in list(appID).dropFirst(keep) { try? fm.removeItem(at: old.url) }
+        SteamLog.event("[save-snapshots] app=\(appID) kept \(entries.count) file(s) (\(reason)); snapshots=\(min(list(appID).count, keep)) (env.MADEIRA_SAVE_SNAPSHOTS = 0 turns this off)")
+        return entries.count
+    }
+
+    /// Puts a snapshot's files back where the comparison finds them. Returns the files written.
+    static func restore(_ snapshot: SteamSaveSnapshot, paths: SteamCloudPaths) throws -> Int {
+        guard let m = manifest(snapshot.url) else { return 0 }
+        let fm = FileManager.default
+        var written = 0
+        for file in m.files {
+            guard let place = paths.location(cloudPath: file.path) else { continue }
+            let target = try paths.resolve(base: place.base, parts: place.parts)
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let source = snapshot.url.appendingPathComponent("files/" + file.file)
+            let data = try Data(contentsOf: source)
+            try data.write(to: target, options: .atomic)
+            written += 1
+        }
+        return written
+    }
+}
+
+extension SteamOwnedLibrary {
+    /// Puts a snapshot back (not while a game runs): the saves there now become a snapshot first,
+    /// then the next sync treats the restored files as this device's newest saves.
+    func restoreSnapshot(_ appID: Int, _ snapshot: SteamSaveSnapshot) async -> String {
+        guard !inSession else { return "Close the game first." }
+        do {
+            guard let context = try await cloudContext(appID) else { return "This game has no save folders yet." }
+            let paths = context.paths
+            if let audit = cloud[appID]?.audit {
+                let files = SteamSaveSnapshots.localFiles(audit, paths: paths)
+                SteamSaveSnapshots.take(appID, files: files, reason: "before-restore")
+            }
+            let written = try await Task.detached(priority: .utility) { try SteamSaveSnapshots.restore(snapshot, paths: paths) }.value
+            SteamLog.event("[save-snapshots] app=\(appID) restored \(written) file(s) from a snapshot")
+            await syncCloud(appID)
+            return "Restored \(written) save file\(written == 1 ? "" : "s")."
+        } catch {
+            SteamLog.event("[save-snapshots] app=\(appID) restore failed: \(type(of: error))")
+            return "Could not restore: \(error.localizedDescription)"
+        }
+    }
+}

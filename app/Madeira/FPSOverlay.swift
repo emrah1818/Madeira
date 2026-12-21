@@ -672,3 +672,91 @@ struct FPSOverlay: View {
 enum FPSOverlayFenceMode {
     static var current: Int = Int(MadeiraConfig.gameValue("fence-chain") ?? MadeiraConfig.get("fence-chain") ?? "1") ?? 1
 }
+
+// MARK: - port-221 [diag]
+
+/// port-221 [diag]: what this build runs on and which optional switches are on, for tests.
+/// Settings › Advanced › Active features, and one "[diag]" line in the log at each game start.
+@MainActor enum MadeiraDiagnostics {
+    /// The engines this build is made from (port-221: 0.2.221 sources plus our changes).
+    struct Row: Identifiable { let id: String; let value: String }
+    static let engines: [Row] = [
+        Row(id: "Base", value: "Madeira Nightly 0.2.221 + 0.2.209 Upgrade changes"),
+        Row(id: "Wine", value: "11.22 (test/wine-219) + 16 Wine 12.0-rc2 fixes"),
+        Row(id: "FEX", value: "FEX-2611.1-212 + Madeira patches"),
+        Row(id: "DXMT", value: "queue/dxmt-1206 + patches 0001-0023"),
+    ]
+
+    /// Optional engine switches worth knowing about in a test (madeira.cfg / the game's config).
+    static let watched: [(key: String, label: String)] = [
+        ("MADEIRA_DXMT_DYN_KEEP_MB", "DXMT dynamic buffer cap (MB)"),
+        ("MADEIRA_DXMT_MAX_FRAME_LATENCY", "DXMT frame latency"),
+        ("FEX_DISKCACHE", "FEX code cache"),
+        ("MADEIRA_FRAMEGEN", "Frame generation"),
+        ("DXMT_ENABLE_NVEXT", "Report an NVIDIA GPU"),
+        ("MADEIRA_THERMAL_CAP", "Thermal FPS cap"),
+        ("MADEIRA_FPS_CAP", "Fixed FPS cap"),
+        ("MADEIRA_FPS_GOV_MW", "FPS energy governor (mW)"),
+        ("MADEIRA_POOL_RX_RETRY", "JIT pool retry"),
+    ]
+
+    /// port-221's own safety features and whether they are on.
+    static var safety: [(String, Bool)] {
+        [("Double Play guard", MadeiraConfig.flag("MADEIRA_PLAY_GUARD", fallback: true)),
+         ("Steam start watchdog", MadeiraConfig.flag("MADEIRA_STEAM_WATCHDOG", fallback: true)),
+         ("Steam Cloud second look", SteamSignIn.flag("MADEIRA_STEAM_CLOUD_RECHECK", default: true)),
+         ("Save snapshots (5)", SteamSaveSnapshots.enabled),
+         ("Start problem recovery", StartRecovery.enabled)]
+    }
+
+    /// The value of an `env.` key: madeira.cfg first, then the process environment.
+    static func value(_ key: String) -> String? {
+        if let v = MadeiraConfig.get("env." + key), !v.isEmpty { return v }
+        if let v = ProcessInfo.processInfo.environment[key], !v.isEmpty { return v }
+        return nil
+    }
+
+    nonisolated static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / (1024 * 1024)) : 0
+    }
+
+    /// One line for the log: the switches that are set (names and values, never paths or IDs).
+    static var line: String {
+        let set = watched.compactMap { item in value(item.key).map { "\(item.key)=\($0)" } }
+        let safe = safety.map { "\($0.0.lowercased().replacingOccurrences(of: " ", with: "-"))=\($0.1 ? 1 : 0)" }
+        return "[diag] build=\(AppVersionInfo.version)(\(AppVersionInfo.build)) base=port-221 set=[\(set.joined(separator: " "))] \(safe.joined(separator: " ")) footprint=\(footprintMB())MB available=\(Int(os_proc_available_memory() >> 20))MB"
+    }
+}
+
+struct ActiveFeaturesSection: View {
+    private typealias Row = MadeiraDiagnostics.Row
+    @ObservedObject private var jit = LibraryJITState.shared
+    @State private var footprint = 0
+    @State private var available = 0
+
+    var body: some View {
+        Section {
+            LabeledContent("Version", value: AppVersionInfo.line)
+            ForEach(MadeiraDiagnostics.engines) { LabeledContent($0.id, value: $0.value) }
+            LabeledContent("JIT", value: jit.enabled ? "On" : "Off")
+            LabeledContent("Memory", value: "\(footprint) MB used · \(available) MB left")
+            ForEach(MadeiraDiagnostics.watched.map { Row(id: $0.label, value: MadeiraDiagnostics.value($0.key) ?? "not set") }) {
+                LabeledContent($0.id, value: $0.value)
+            }
+            ForEach(MadeiraDiagnostics.safety.map { Row(id: $0.0, value: $0.1 ? "On" : "Off") }) { LabeledContent($0.id, value: $0.value) }
+        } header: { Text("Active features") } footer: {
+            Text("Values from madeira.cfg. A game's own config lines can set more for that game; they are listed in the log at its start (\"its config\").")
+        }
+        .onAppear {
+            footprint = MadeiraDiagnostics.footprintMB()
+            available = Int(os_proc_available_memory() >> 20)
+        }
+    }
+}

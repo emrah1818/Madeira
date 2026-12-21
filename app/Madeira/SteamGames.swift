@@ -1957,6 +1957,7 @@ struct SteamCloudSection: View {
         }
         Button("Sync now") { Task { await steam.syncCloud(appID) } }
             .padRow("cloud-sync-now-2") { Task { await steam.syncCloud(appID) } }
+        SaveSnapshotRows(appID: appID)
     }
 }
 
@@ -2325,6 +2326,52 @@ private struct InstallOnPad: ViewModifier {
             content.padRow("st-install-on", when: !busy) { ask() }
         } else {
             content.padPicker("st-install-on", pick, values, when: !busy)
+        }
+    }
+}
+
+
+/// port-221 [save-snapshots]: the newest copies of this game's saves (SteamSaveSnapshots), each of
+/// which can be put back after a confirmation. The saves there now are copied first.
+struct SaveSnapshotRows: View {
+    let appID: Int
+    @ObservedObject private var steam = SteamOwnedLibrary.shared
+    @State private var snapshots: [SteamSaveSnapshot] = []
+    @State private var pick: SteamSaveSnapshot?
+    @State private var note: String?
+
+    var body: some View {
+        Group {
+            if SteamSaveSnapshots.enabled {
+                if snapshots.isEmpty {
+                    Text("Save snapshots: none yet. Madeira copies this game's saves before each sync.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Menu {
+                        ForEach(snapshots) { snap in
+                            Button("\(snap.date.formatted(date: .abbreviated, time: .shortened)) · \(snap.files) file\(snap.files == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: Int64(min(snap.bytes, UInt64(Int64.max))), countStyle: .file))") {
+                                pick = snap
+                            }
+                        }
+                    } label: {
+                        Label("Restore a save snapshot (\(snapshots.count))", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .task(id: steam.cloud[appID]?.checked) { snapshots = SteamSaveSnapshots.list(appID) }
+        .confirmationDialog(pick.map { "Put back the saves from \($0.date.formatted(date: .abbreviated, time: .shortened))? The saves on this device now are copied to a new snapshot first." } ?? "",
+                            isPresented: Binding(get: { pick != nil }, set: { if !$0 { pick = nil } }), titleVisibility: .visible) {
+            Button("Restore these saves", role: .destructive) {
+                guard let snap = pick else { return }
+                pick = nil
+                Task {
+                    note = await steam.restoreSnapshot(appID, snap)
+                    snapshots = SteamSaveSnapshots.list(appID)
+                }
+            }
+            Button("Cancel", role: .cancel) { pick = nil }
         }
     }
 }

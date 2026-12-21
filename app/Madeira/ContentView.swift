@@ -103,6 +103,115 @@ final class MetalHostView: UIView {
 /// Rockstar Games Launcher: with the Xbox layout shown every tap on the game
 /// was dropped, so its window never got the click that would also have
 /// brought it to the front (log 2026-10-07 19:27).
+/// port-221 [start-recovery]: when a game's last start failed (Madeira Dock stopped, or Madeira
+/// ended within the first 3 minutes of the session), its next Play asks first: start with the
+/// settings of its last start that ran 3 minutes, start with the experimental switches off, or
+/// start as it is. A start that runs 3 minutes becomes the new "last working" settings.
+/// env.MADEIRA_START_RECOVERY = 0 turns this off.
+@MainActor enum StartRecovery {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_START_RECOVERY", fallback: true) }
+    /// Keys in a game's own config that are experimental (removed by "Turn off experimental").
+    static let experimental = ["FEX_DISKCACHE", "FEX_DISKCACHEFILEMAPPING", "FEX_DISKCACHEMAXFILESIZE", "MADEIRA_FRAMEGEN",
+                               "DXMT_ENABLE_NVEXT", "MADEIRA_DXMT_DYN_KEEP_MB", "MADEIRA_DXMT_MAX_FRAME_LATENCY",
+                               "MADEIRA_POOL_RX_RETRY", "MADEIRA_FPS_GOV_MW", "MADEIRA_THERMAL_CAP"]
+    private static let run = UUID().uuidString          // this app process
+    private static let defaults = UserDefaults.standard
+    private static let pendingKey = "port221.recovery.pending"   // "<entry id>|<app run>"
+    private static func failedKey(_ id: UUID) -> String { "port221.recovery.failed.\(id.uuidString)" }
+    private static func goodKey(_ id: UUID) -> String { "port221.recovery.good.\(id.uuidString)" }
+    private static var skip: UUID?
+    private static var timer: Task<Void, Never>?
+
+    /// A start of an earlier app run that never reached 3 minutes counts as failed.
+    private static func settlePending() {
+        guard let pending = defaults.string(forKey: pendingKey) else { return }
+        let parts = pending.split(separator: "|").map(String.init)
+        guard parts.count == 2, parts[1] != run else { return }
+        if let id = UUID(uuidString: parts[0]) { defaults.set(true, forKey: failedKey(id)) }
+        defaults.removeObject(forKey: pendingKey)
+        LogStore.shared.log("[start-recovery] the previous app run ended in the first 3 minutes of a game start: its next Play asks first")
+    }
+
+    static func lastGood(_ id: UUID) -> LibraryEntry? {
+        guard let data = defaults.data(forKey: goodKey(id)) else { return nil }
+        return try? JSONDecoder().decode(LibraryEntry.self, from: data)
+    }
+
+    /// Whether this Play should ask first (and has not been answered).
+    static func shouldAsk(_ entry: LibraryEntry) -> Bool {
+        guard enabled else { return false }
+        settlePending()
+        if skip == entry.id { skip = nil; return false }
+        return defaults.bool(forKey: failedKey(entry.id))
+    }
+
+    /// The user chose: the next launch of this entry does not ask again.
+    static func answered(_ id: UUID) { skip = id; defaults.removeObject(forKey: failedKey(id)) }
+
+    /// A start begins: pending until it ran 3 minutes (or the session ended normally).
+    static func began(_ entry: LibraryEntry) {
+        guard enabled else { return }
+        defaults.set(entry.id.uuidString + "|" + run, forKey: pendingKey)
+        timer?.cancel()
+        timer = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 180_000_000_000)
+            guard !Task.isCancelled, LibraryModel.shared.current == entry.id, DockStartScreen.shared.failure == nil else { return }
+            if let data = try? JSONEncoder().encode(LibraryModel.shared.entries.first { $0.id == entry.id } ?? entry) {
+                defaults.set(data, forKey: goodKey(entry.id))
+            }
+            defaults.removeObject(forKey: pendingKey)
+            defaults.removeObject(forKey: failedKey(entry.id))
+            LogStore.shared.log("[start-recovery] this start ran 3 minutes: its settings are kept as the last working ones")
+        }
+    }
+
+    /// Madeira Dock stopped the start.
+    static func failed() {
+        guard enabled, let pending = defaults.string(forKey: pendingKey),
+              let id = UUID(uuidString: String(pending.split(separator: "|").first ?? "")) else { return }
+        timer?.cancel()
+        defaults.set(true, forKey: failedKey(id))
+        defaults.removeObject(forKey: pendingKey)
+        LogStore.shared.log("[start-recovery] the start stopped: the game's next Play asks first")
+    }
+
+    /// The session ended without a failure before 3 minutes: not a failed start.
+    static func ended() {
+        guard enabled, DockStartScreen.shared.failure == nil else { return }
+        timer?.cancel()
+        defaults.removeObject(forKey: pendingKey)
+    }
+
+    /// The entry with the experimental switches off.
+    static func withoutExperimental(_ entry: LibraryEntry) -> LibraryEntry {
+        var e = entry
+        e.frameGeneration = nil
+        if let config = e.config {
+            let kept = config.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
+                let key = line.split(separator: "=").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+                return !experimental.contains { key == "env." + $0 }
+            }
+            e.config = kept.joined(separator: "\n")
+        }
+        return e
+    }
+}
+
+/// port-221 [play-guard]: drops a second Play of the same library entry within 800 ms.
+@MainActor enum PlayGuard {
+    private static var last: (id: String, at: Date)?
+    static func allow(_ id: String) -> Bool {
+        guard MadeiraConfig.flag("MADEIRA_PLAY_GUARD", fallback: true) else { return true }
+        let now = Date()
+        if let last, last.id == id, now.timeIntervalSince(last.at) < 0.8 {
+            LogStore.shared.log("[play-guard] a second Play of the same game \(Int(now.timeIntervalSince(last.at) * 1000)) ms after the first was ignored (env.MADEIRA_PLAY_GUARD = 0 turns this off)")
+            return false
+        }
+        last = (id, now)
+        return true
+    }
+}
+
 @MainActor enum TouchMouseGate {
     enum Mode: String { case auto, on, off }
     static let mode: Mode = {
@@ -1742,6 +1851,33 @@ struct ContentView: View {
                 }
             } message: { Text(library.steamNeeded?.message ?? "") }
             // CS_DEBUGGED without a debugger (JIT enabled outside Madeira): offer Madeira's own request.
+            // port-221 [start-recovery]
+            .alert("The last start did not work", isPresented: Binding(get: { recoveryEntry != nil },
+                                                                       set: { if !$0 { recoveryEntry = nil } })) {
+                if let entry = recoveryEntry {
+                    if let good = StartRecovery.lastGood(entry.id) {
+                        Button("Use the last working settings") {
+                            recoveryEntry = nil; StartRecovery.answered(entry.id)
+                            LogStore.shared.log("[start-recovery] chose: last working settings")
+                            library.save(good); launchLibraryEntry(good)
+                        }
+                    }
+                    Button("Turn off experimental options") {
+                        recoveryEntry = nil; StartRecovery.answered(entry.id)
+                        LogStore.shared.log("[start-recovery] chose: experimental options off")
+                        let safe = StartRecovery.withoutExperimental(entry)
+                        library.save(safe); launchLibraryEntry(safe)
+                    }
+                    Button("Start as it is") {
+                        recoveryEntry = nil; StartRecovery.answered(entry.id)
+                        LogStore.shared.log("[start-recovery] chose: start as it is")
+                        launchLibraryEntry(entry)
+                    }
+                }
+                Button("Cancel", role: .cancel) { recoveryEntry = nil }
+            } message: {
+                Text("\(recoveryEntry?.title ?? "This game") stopped during its last start. Settings › Advanced › Save copy for Discord makes a report of it.")
+            }
             .alert("Enable JIT", isPresented: Binding(get: { library.jitNotice != nil },
                                                       set: { if !$0 { library.jitNotice = nil } })) {
                 Button("Enable JIT") { library.jitNotice = nil; enableJIT() }
@@ -3090,11 +3226,25 @@ struct ContentView: View {
     @State private var installCheckRunning: Int?
     /// (linux-default) A game that starts on Wine Linux by default, waiting for the Linux runtime.
     @State private var linuxRuntimeNeeded: LibraryEntry?
+    /// port-221 [start-recovery]: the game whose last start failed, while its question is up.
+    @State private var recoveryEntry: LibraryEntry?
 
     /// Play in the library (Library.swift): checks that a session can start,
     /// applies the entry's launch profile and runs the same full sequence as the
     /// developer interface's buttons.
     private func launchLibraryEntry(_ entry: LibraryEntry) {
+        // port-221 [play-guard]: one Play reached here twice, 24-27 ms apart (Dec 19 logs, runs #1 and #2),
+        // so the start steps and the Steam Cloud check ran twice. A second Play of the same game within
+        // 800 ms is dropped. env.MADEIRA_PLAY_GUARD = 0 turns this off.
+        guard PlayGuard.allow("\(entry.id)") else { return }
+        // port-221 [start-recovery]: the last start failed, so ask first.
+        if StartRecovery.shouldAsk(entry) {
+            LogStore.shared.log("[start-recovery] asking: the last start of this game failed")
+            recoveryEntry = entry
+            return
+        }
+        LogStore.shared.log(MadeiraDiagnostics.line)   // port-221 [diag]
+        StartRecovery.began(entry)
         guard !ObeliskLinuxSession.shared.requiresRestart else {
             library.restartNotice = "Restart Madeira before switching from Linux to Wine iOS."
             return

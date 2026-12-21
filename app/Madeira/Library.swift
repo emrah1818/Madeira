@@ -5921,11 +5921,14 @@ struct LibraryHUD: View {
             let progress = DockInstallers.poll(drive: MadeiraDock.drive)
             // The host starts at once, or after this start's one-time installs finished.
             let hostDue = DockInstallers.finishedAt ?? model.launchStartedAt
-            return DockStartStatus.text(MadeiraDock.pollReport().fields, installers: DockInstallers.script != nil,
-                                        installerProgress: progress, installsFinished: DockInstallers.finishedAt != nil,
-                                        waited: Date().timeIntervalSince(hostDue),
-                                        restartHint: DockInstallers.installsOnly
-                                            ? (model.installsRestartReady ? DockInstallers.closeWords : DockInstallers.closingWords) : nil)
+            let text = DockStartStatus.text(MadeiraDock.pollReport().fields, installers: DockInstallers.script != nil,
+                                            installerProgress: progress, installsFinished: DockInstallers.finishedAt != nil,
+                                            waited: Date().timeIntervalSince(hostDue),
+                                            restartHint: DockInstallers.installsOnly
+                                                ? (model.installsRestartReady ? DockInstallers.closeWords : DockInstallers.closingWords) : nil)
+            // port-221 [steam-watchdog]: the same step for 2 minutes adds a note (DockStartScreen).
+            if let note = DockStartScreen.shared.stallNote { return text + "\n" + note }
+            return text
         }
     }
 

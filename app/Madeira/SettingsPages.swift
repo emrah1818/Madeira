@@ -264,6 +264,7 @@ struct SettingsPageView: View {
             } header: { Text("Diagnostics") } footer: {
                 Text("Save copy for Discord makes one text file (up to 5 MB) with the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord.")
             }
+            ActiveFeaturesSection()       // FPSOverlay.swift (port-221 [diag])
             BulkGameActionsSection()      // BulkGameActions.swift (bulk-actions)
             Section {
                 Button("All settings") { sheet = .allSettings }.padRow("adv-all-settings") { sheet = .allSettings }

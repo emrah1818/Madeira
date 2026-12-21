@@ -289,6 +289,12 @@ final class DockStartScreen: ObservableObject {
     @Published private(set) var holding = false
     /// A window that may need the user is up behind the starting screen.
     @Published private(set) var attention = false
+    /// port-221 [steam-watchdog]: the start has shown the same step for 2 minutes (words for the screen).
+    @Published private(set) var stallNote: String?
+    private var stageKey = ""
+    private var stageSince = Date()
+    /// Seconds on one step before the starting screen says Steam seems stuck.
+    static let stallAfter = 120.0
 
     private var hold: SteamLaunchHold?
     private var sceneLines = 0
@@ -304,6 +310,7 @@ final class DockStartScreen: ObservableObject {
         winios_window_census_enable(0)
         active = game != nil; appID = game?.id; failure = nil
         exitObserved = false; hostStarted = false; early = []; started = start
+        stallNote = nil; stageKey = ""; stageSince = start
         guard let game, MadeiraConfig.flag("MADEIRA_DOCK_HIDE_DESKTOP") else { return }   // 0: a Dock start's starting screen ends on the desktop's first frame, as before
         let hold = SteamLaunchHold(autoReveal: MadeiraConfig.flag("MADEIRA_DOCK_AUTO_REVEAL"))   // 0: a window that may need the user never reveals the desktop by itself (Show desktop still does)
         self.hold = hold; sceneLines = 0; holding = true
@@ -311,11 +318,33 @@ final class DockStartScreen: ObservableObject {
         LogStore.shared.log("[steam-launch-view] hold app=\(game.id) auto-reveal=\(hold.autoReveal ? 1 : 0)")
     }
 
+    /// port-221 [steam-watchdog]: a Steam start that shows the same step (and no new report field)
+    /// for 2 minutes gets a note under its status: Steam seems stuck, Stop and start again. The start
+    /// itself goes on; a step that moves on clears the note. Not during one-time installs.
+    /// env.MADEIRA_STEAM_WATCHDOG = 0 turns this off.
+    private func watchForStall(_ model: LibraryModel, report: MadeiraDock.Report?) {
+        guard MadeiraConfig.flag("MADEIRA_STEAM_WATCHDOG", fallback: true), failure == nil else { return }
+        let fields = (report ?? MainActor.assumeIsolated { MadeiraDock.pollReport() }).fields
+        let installing = MainActor.assumeIsolated { DockInstallers.script != nil && DockInstallers.finishedAt == nil }
+        let stage = DockStartStatus.text(fields, installers: false, installerProgress: nil, installsFinished: true, waited: 0)
+        let key = stage + "|\(fields.count)"
+        if key != stageKey || installing || !model.launching {
+            if key != stageKey { stageKey = key; stageSince = Date() }
+            if stallNote != nil { stallNote = nil }
+            return
+        }
+        let waited = Date().timeIntervalSince(stageSince)
+        guard stallNote == nil, waited >= Self.stallAfter else { return }
+        stallNote = "Steam has not moved on for \(Int(waited / 60)) minutes. You can keep waiting, or Stop and start the game again."
+        LogStore.shared.log("[steam-watchdog] no progress for \(Int(waited)) s at \"\(stage)\" (fields=\(fields.count)); the starting screen suggests Stop (env.MADEIRA_STEAM_WATCHDOG = 0 turns this off)", level: .error)
+    }
+
     /// The session ended.
     func finish() {
+        MainActor.assumeIsolated { StartRecovery.ended() }   // port-221 [start-recovery]
         endHold(reason: "session-ended")
         winios_window_census_enable(0)
-        active = false; appID = nil; failure = nil
+        active = false; appID = nil; failure = nil; stallNote = nil
     }
 
     /// Every 0.5 s from LibraryModel.poll while a session runs. `rendered`: D3D
@@ -343,11 +372,13 @@ final class DockStartScreen: ObservableObject {
                 exitObserved = true
                 if let words = DockStartStatus.failure(result: current.result, words: current.failure, launching: model.launching) {
                     failure = words
+                    MainActor.assumeIsolated { StartRecovery.failed() }   // port-221 [start-recovery]
                     LogStore.shared.log("[dock-status] host-ended result=\(current.result ?? 0) starting=\(model.launching ? 1 : 0)", level: .error)
                     MainActor.assumeIsolated { MadeiraDock.cleanup() }
                 }
             }
         }
+        watchForStall(model, report: report)
         guard var hold else { return }
         if !hostStarted {
             hostStarted = DockStartStatus.hostStarted((report ?? MainActor.assumeIsolated { MadeiraDock.pollReport() }).fields)

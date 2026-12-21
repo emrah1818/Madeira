@@ -3232,19 +3232,22 @@ struct ContentView: View {
     /// Play in the library (Library.swift): checks that a session can start,
     /// applies the entry's launch profile and runs the same full sequence as the
     /// developer interface's buttons.
-    private func launchLibraryEntry(_ entry: LibraryEntry) {
-        // port-221 [play-guard]: one Play reached here twice, 24-27 ms apart (Dec 19 logs, runs #1 and #2),
-        // so the start steps and the Steam Cloud check ran twice. A second Play of the same game within
-        // 800 ms is dropped. env.MADEIRA_PLAY_GUARD = 0 turns this off.
-        guard PlayGuard.allow("\(entry.id)") else { return }
-        // port-221 [start-recovery]: the last start failed, so ask first.
-        if StartRecovery.shouldAsk(entry) {
-            LogStore.shared.log("[start-recovery] asking: the last start of this game failed")
-            recoveryEntry = entry
-            return
+    /// `resumed`: the same Play continuing after a step of its own (the install check), not a new Play.
+    private func launchLibraryEntry(_ entry: LibraryEntry, resumed: Bool = false) {
+        if !resumed {
+            // port-221 [play-guard]: a second Play of the same game within 800 ms is dropped.
+            // The install check's own continuation (resumed) is not a second Play: it comes back
+            // here 20-60 ms later by design (build 221 test, Dec 21: guarding it held the start).
+            // env.MADEIRA_PLAY_GUARD = 0 turns this off.
+            guard PlayGuard.allow("\(entry.id)") else { return }
+            // port-221 [start-recovery]: the last start failed, so ask first.
+            if StartRecovery.shouldAsk(entry) {
+                LogStore.shared.log("[start-recovery] asking: the last start of this game failed")
+                recoveryEntry = entry
+                return
+            }
+            LogStore.shared.log(MadeiraDiagnostics.line)   // port-221 [diag]
         }
-        LogStore.shared.log(MadeiraDiagnostics.line)   // port-221 [diag]
-        StartRecovery.began(entry)
         guard !ObeliskLinuxSession.shared.requiresRestart else {
             library.restartNotice = "Restart Madeira before switching from Linux to Wine iOS."
             return
@@ -3302,9 +3305,9 @@ struct ContentView: View {
                             + "In the game's page, choose Repair installed files (or Steam's Verify integrity of game files), then play again. Press Play again to start it anyway."
                     case .notChecked(let why):
                         LogStore.shared.log("[install-check] app=\(appID) not checked: \(why)")
-                        launchLibraryEntry(checked)
+                        launchLibraryEntry(checked, resumed: true)
                     case .fine:
-                        launchLibraryEntry(checked)
+                        launchLibraryEntry(checked, resumed: true)
                     }
                 }
                 return

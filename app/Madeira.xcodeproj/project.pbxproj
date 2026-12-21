@@ -72,6 +72,9 @@
 		A1000712 /* VCRedist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000712 /* VCRedist.swift */; };
 		A1000713 /* CabinetReader.c in Sources */ = {isa = PBXBuildFile; fileRef = A2000713 /* CabinetReader.c */; };
 		A10007A1 /* SettingsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20007A1 /* SettingsPages.swift */; };
+		4E3200000000000000000100 /* N2Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3200000000000000000200 /* N2Model.swift */; };
+		4E3200000000000000000101 /* N2Probe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3200000000000000000201 /* N2Probe.swift */; };
+		4E3200000000000000000102 /* N2View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3200000000000000000202 /* N2View.swift */; };
 		A1009C8B /* ControllersSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009C8B /* ControllersSettings.swift */; };
 		A1000602 /* SteamDownloadBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000602 /* SteamDownloadBackground.swift */; };
 		A1F00C0A /* DesktopKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F00C0A /* DesktopKeys.swift */; };
@@ -407,6 +410,9 @@
 		A2000713 /* CabinetReader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = CabinetReader.c; sourceTree = "<group>"; };
 		A2000714 /* CabinetReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CabinetReader.h; sourceTree = "<group>"; };
 		A20007A1 /* SettingsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsPages.swift"; sourceTree = "<group>"; };
+		4E3200000000000000000200 /* N2Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NeuralEngine/N2Model.swift"; sourceTree = "<group>"; };
+		4E3200000000000000000201 /* N2Probe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NeuralEngine/N2Probe.swift"; sourceTree = "<group>"; };
+		4E3200000000000000000202 /* N2View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NeuralEngine/N2View.swift"; sourceTree = "<group>"; };
 		A2009C8B /* ControllersSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControllersSettings.swift; sourceTree = "<group>"; };
 		A2000602 /* SteamDownloadBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SteamDownloadBackground.swift"; sourceTree = "<group>"; };
 		A2F00C0A /* DesktopKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopKeys.swift; sourceTree = "<group>"; };
@@ -784,6 +790,9 @@
 				A2000713 /* CabinetReader.c */,
 				A2000714 /* CabinetReader.h */,
 				A20007A1 /* SettingsPages.swift */,
+				4E3200000000000000000200 /* N2Model.swift */,
+				4E3200000000000000000201 /* N2Probe.swift */,
+				4E3200000000000000000202 /* N2View.swift */,
 				A2009C8B /* ControllersSettings.swift */,
 				A200F001 /* ObeliskLinux.swift */,
 				A200F006 /* LinuxSwap.swift */,
@@ -1327,6 +1336,9 @@
 				A1000712 /* VCRedist.swift in Sources */,
 				A1000713 /* CabinetReader.c in Sources */,
 				A10007A1 /* SettingsPages.swift in Sources */,
+				4E3200000000000000000100 /* N2Model.swift in Sources */,
+				4E3200000000000000000101 /* N2Probe.swift in Sources */,
+				4E3200000000000000000102 /* N2View.swift in Sources */,
 				A1009C8B /* ControllersSettings.swift in Sources */,
 				A100F001 /* ObeliskLinux.swift in Sources */,
 				A100F006 /* LinuxSwap.swift in Sources */,

@@ -169,6 +169,7 @@ struct SettingsPageView: View {
     @State private var restartNotice = false
     /// Advanced › Logs and Test Run, opened by A on their rows (settings-pad-rows).
     @State private var padLogs = false
+    @State private var padN2 = false
     @State private var padTestRun = false
     /// A log opened by A on Logs, and on Advanced › Logs (LogsSection.padOpen).
     @State private var padLog: LogFiles.Item?
@@ -183,6 +184,7 @@ struct SettingsPageView: View {
             .modifier(NewLookSettingsChrome(embedded: embedded))
             .navigationDestination(isPresented: $padLogs) { deepLogs }
             .navigationDestination(item: $padLog) { LogViewer(item: $0).padSettingsSubpage() }
+            .navigationDestination(isPresented: $padN2) { MadeiraN2View().padSettingsSubpage() }
             .navigationDestination(isPresented: $padTestRun) { AutoTestSettingsView().padSettingsSubpage() }
             .alert("Restart Madeira", isPresented: $restartNotice) {
                 Button("OK", role: .cancel) {}
@@ -256,6 +258,10 @@ struct SettingsPageView: View {
                     Label("Logs", systemImage: "doc.text.magnifyingglass")      // LogsView.swift
                 }
                 .padRow("adv-logs") { padLogs = true }
+                NavigationLink { MadeiraN2View().padSettingsSubpage() } label: {
+                    Label("Neural Engine · N2", systemImage: "cpu")
+                }
+                .padRow("adv-n2") { padN2 = true }
                 // (auto-test) Hidden unless env.MADEIRA_AUTO_TEST = 1 (AutoTest.swift).
                 if AutoTest.enabled {
                     NavigationLink { AutoTestSettingsView().padSettingsSubpage() } label: { Label("Test Run", systemImage: "checklist") }

@@ -41,6 +41,7 @@ are, unmodified, inside a single iOS app.
 | **Version** | 0.2.209 Upgrade ([release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.209-upgrade)); the app itself shows 0.2.201 (201), like the Nightly 0.2.209 it is based on |
 | **Tested on** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
 | **Game** | Digimon Story Time Stranger (Steam 1984270) |
+| **Compatibility report** | [Digimon Story Time Stranger on the iPad](docs/compatibility/digimon-story-time-stranger-ipad.md): playable, steady 30 FPS |
 | **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (in the [release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.209-upgrade)) |
 
 ### New in 0.2.209 Upgrade
@@ -353,6 +354,7 @@ laufen unverändert in einer einzigen iOS-App.
 | **Version** | 0.2.209 Upgrade ([Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.209-upgrade)); die App selbst zeigt 0.2.201 (201), wie die Nightly 0.2.209, auf der sie beruht |
 | **Getestet auf** | iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1 |
 | **Spiel** | Digimon Story Time Stranger (Steam 1984270) |
+| **Kompatibilitätsbericht** | [Digimon Story Time Stranger auf dem iPad](docs/compatibility/digimon-story-time-stranger-ipad.md) (Englisch): spielbar, konstant 30 FPS |
 | **Downloads** | [`Madeira.ipa`](https://github.com/emrah1818/Madeira/releases/download/latest/Madeira.ipa), `Digimon-Story-Time-Stranger-iPad.zip` (im [Release](https://github.com/emrah1818/Madeira/releases/tag/v0.2.209-upgrade)) |
 
 ### Neu in 0.2.209 Upgrade

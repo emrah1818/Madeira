@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.1"
+#define DU_VERSION "0.1.2"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -215,7 +215,8 @@ struct Table {
     void** vtbl = nullptr;
     void* orig[kSlots] = {};
 };
-Table g_tables[16];
+constexpr int kTables = 64;
+Table g_tables[kTables];
 std::atomic<int> g_tableCount{0};
 std::mutex g_hookMutex;
 
@@ -232,17 +233,23 @@ F Orig(void* obj, int slot) {
     return t ? reinterpret_cast<F>(t->orig[slot]) : nullptr;
 }
 
-// Patches `slots` of obj's vtable (once per vtable).
+// Hooks `slots` of obj. First in its class's vtable (all objects of the class at once); where
+// that table can't be written -- under Madeira, a native DLL's tables sit in its read-only
+// executable copy, and a write there is quietly lost -- obj gets its own copy of the table
+// with the hooks in it, as Madeira's DXGI factory does for its x64 entries. The copy keeps
+// the two words before the address point (offset to top, RTTI) and the rest of the table.
+constexpr int kCopyMax = 400;
 void Hook(void* obj, std::initializer_list<std::pair<int, void*>> slots, const char* what) {
     std::lock_guard<std::mutex> lock(g_hookMutex);
     void** vtbl = *reinterpret_cast<void***>(obj);
     if (FindTable(vtbl)) return;
     const int n = g_tableCount.load();
-    if (n >= 16) return;
+    if (n >= kTables) {
+        Log("%s not hooked: table list full", what);
+        return;
+    }
     Table& t = g_tables[n];
-    t.vtbl = vtbl;
     for (auto& s : slots) t.orig[s.first] = vtbl[s.first];
-    g_tableCount.store(n + 1, std::memory_order_release);
     int patched = 0, stuck = 0;
     for (auto& s : slots) {
         DWORD old;
@@ -253,16 +260,48 @@ void Hook(void* obj, std::initializer_list<std::pair<int, void*>> slots, const c
             if (*static_cast<void* volatile*>(&vtbl[s.first]) == s.second) ++stuck;
         }
     }
-    HMODULE owner = nullptr;
-    wchar_t name[MAX_PATH] = L"?";
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(vtbl), &owner) && owner) {
-        GetModuleFileNameW(owner, name, MAX_PATH);
-        const wchar_t* slash = wcsrchr(name, L'\\');
-        if (slash) memmove(name, slash + 1, (wcslen(slash + 1) + 1) * sizeof(wchar_t));
+    if (stuck == static_cast<int>(slots.size())) {
+        t.vtbl = vtbl;
+        g_tableCount.store(n + 1, std::memory_order_release);
+        Log("hooked %s: %d entries in its class table %p", what, stuck, (void*)vtbl);
+        return;
     }
-    Log("hooked %s: %d of %zu entries (%d read back), table %p in %ls (module at %p), entry 0 was %p", what, patched,
-        slots.size(), stuck, (void*)vtbl, name, (void*)owner, t.orig[slots.begin()->first]);
+    // Undo what did stick, then give the object a table of its own.
+    for (auto& s : slots) {
+        if (*static_cast<void* volatile*>(&vtbl[s.first]) != s.second) continue;
+        DWORD old;
+        if (VirtualProtect(&vtbl[s.first], sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) {
+            vtbl[s.first] = t.orig[s.first];
+            VirtualProtect(&vtbl[s.first], sizeof(void*), old, &old);
+        }
+    }
+    int count = kCopyMax;  // entries from the address point, up to the end of readable memory
+    MEMORY_BASIC_INFORMATION mbi = {};
+    if (VirtualQuery(vtbl, &mbi, sizeof(mbi))) {
+        const uintptr_t endAddr = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+        const uintptr_t avail = (endAddr - reinterpret_cast<uintptr_t>(vtbl)) / sizeof(void*);
+        if (avail < static_cast<uintptr_t>(count)) count = static_cast<int>(avail);
+    }
+    int need = 0;
+    for (auto& s : slots) need = std::max(need, s.first + 1);
+    if (count < need) {
+        Log("%s not hooked: its table is too short to copy (%d of %d)", what, count, need);
+        return;
+    }
+    void** copy = static_cast<void**>(VirtualAlloc(nullptr, (count + 2) * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!copy) {
+        Log("%s not hooked: no memory for its table", what);
+        return;
+    }
+    memcpy(copy, vtbl - 2, (count + 2) * sizeof(void*));
+    void** mine = copy + 2;
+    for (auto& s : slots) mine[s.first] = s.second;
+    t.vtbl = mine;
+    g_tableCount.store(n + 1, std::memory_order_release);
+    InterlockedExchangePointer(reinterpret_cast<PVOID*>(obj), mine);
+    const bool ok = *static_cast<void** volatile*>(obj) == mine;
+    Log("hooked %s: own table %p (copy of %p, %d entries; class table not writable, %d of %zu writes stuck)%s", what,
+        (void*)mine, (void*)vtbl, count, stuck, slots.size(), ok ? "" : " -- the object did NOT take it");
 }
 
 // vtable slots (mingw-w64 d3d11_1.h / dxgi1_2.h order)
@@ -1337,6 +1376,13 @@ void PollPad() {
         if (g_xinput(i, &s) != ERROR_SUCCESS) continue;
         static bool seen[4];
         if (!seen[i]) seen[i] = true, Log("controller %lu connected (XInput)", static_cast<unsigned long>(i));
+        static WORD last[4];
+        static int changes = 0;
+        if (s.buttons != last[i] && changes < 40) {
+            ++changes;
+            Log("controller %lu buttons 0x%04x", static_cast<unsigned long>(i), s.buttons);
+        }
+        last[i] = s.buttons;
         both = (s.buttons & 0x00C0) == 0x00C0;  // LEFT_THUMB | RIGHT_THUMB
     }
     if (!both) {

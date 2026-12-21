@@ -214,6 +214,23 @@ __declspec(dllexport) HRESULT WINAPI DllUnregisterServer(void)
 __declspec(dllexport) void *WINAPI GetdfDIJoystick(void)
 { void *(WINAPI *f)(void) = (void *(WINAPI *)(void))get("GetdfDIJoystick"); return f ? f() : NULL; }
 
+/* Optional add-ons next to this DLL: DigimonUpscale.dll (MetalFX upscaling, upscale/), and
+   ReShade64.dll for anyone who wants to try ReShade. Each loads only if the file is there. */
+static void load_addons(HINSTANCE inst)
+{
+    static const WCHAR *names[] = { L"DigimonUpscale.dll", L"ReShade64.dll" };
+    WCHAR path[MAX_PATH], *p; DWORD i, k;
+    for (k = 0; k < sizeof(names) / sizeof(names[0]); k++)
+    {
+        GetModuleFileNameW(inst, path, MAX_PATH);
+        for (p = NULL, i = 0; path[i]; i++) if (path[i] == L'\\') p = &path[i];
+        if (!p || (p - path) + 1 + lstrlenW(names[k]) >= MAX_PATH) continue;
+        lstrcpyW(p + 1, names[k]);
+        if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) continue;
+        hlog("[memhack] add-on %d %s\r\n", (int)k, LoadLibraryW(path) ? "loaded" : "FAILED to load");
+    }
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD why, LPVOID res)
 {
     if (why == DLL_PROCESS_ATTACH)
@@ -249,6 +266,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD why, LPVOID res)
             }
         }
         else patch_module(GetModuleHandleW(NULL));
+        load_addons(inst);
     }
     return TRUE;
 }

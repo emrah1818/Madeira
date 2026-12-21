@@ -1034,9 +1034,6 @@ final class SteamOwnedLibrary: ObservableObject {
         }
     }
 
-    /// Compares the game's cloud saves with the prefix and returns what to do
-    /// about the differences. Reads only (it records files found identical).
-    @discardableResult
     /// port-221 [cloud-recheck]: env.MADEIRA_STEAM_CLOUD_RECHECK = 0 turns the second look off.
     static var cloudRecheck: Bool { SteamSignIn.flag("MADEIRA_STEAM_CLOUD_RECHECK", default: true) }
 
@@ -1047,6 +1044,9 @@ final class SteamOwnedLibrary: ObservableObject {
         return "account=\(steamID & 0xFFFF_FFFF == 0 ? 0 : 1) remote-folder=\(files == nil ? 0 : 1) remote-entries=\(files ?? 0) user-folder=\(fm.fileExists(atPath: user.path) ? 1 : 0)"
     }
 
+    /// Compares the game's cloud saves with the prefix and returns what to do
+    /// about the differences. Reads only (it records files found identical).
+    @discardableResult
     func checkCloud(_ appID: Int) async -> SteamCloudPlan? {
         guard Self.cloudEnabled, signedIn, !cloudBlocked else { return nil }
         guard !deleting.contains(appID), GameMover.shared.moving == nil else { return nil }

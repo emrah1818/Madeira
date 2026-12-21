@@ -1,11 +1,11 @@
-name: Draft test release 209
+name: Draft test release 221
 
-# Puts the IPA of one Build IPA run on port-209 into a DRAFT release (only the
-# repository owner sees it; nothing is published). Change RUN_ID / TAG and push
-# this file to make another one.
+# Puts the IPA of one green Build IPA run on port-221 into a DRAFT release (only the
+# repository owner sees it; nothing is published). It runs from its own branch
+# draft-221, so pushing it does not restart the build on port-221.
 on:
   push:
-    branches: [port-209]
+    branches: [draft-221]
     paths: ['.github/workflows/draft-test-release.yml']
 
 permissions:
@@ -13,12 +13,12 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: '49941073003'
-  TAG: '0.2.003-test'
+  RUN_ID: '50893972695'
+  TAG: '0.2.221-port-test'
 
 jobs:
   draft:
-    if: github.repository == 'emrah1818/Madeira' && github.ref == 'refs/heads/port-209'
+    if: github.repository == 'emrah1818/Madeira' && github.ref == 'refs/heads/draft-221'
     runs-on: ubuntu-latest
     steps:
       - name: Check the build
@@ -29,7 +29,7 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID" \
             -q '"\(.head_branch) \(.head_sha) \(.status) \(.conclusion)"' | tee run.txt
           read -r branch sha status conclusion < run.txt
-          test "$branch" = port-209 && test "$status" = completed && test "$conclusion" = success
+          test "$branch" = port-221 && test "$status" = completed && test "$conclusion" = success
           echo "SHA=$sha" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
@@ -45,8 +45,10 @@ jobs:
           f=$(find ipa -name '*.ipa' | head -1); test -n "$f"
           cp "$f" Madeira.ipa
           ls -l Madeira.ipa
-          notes="TEST BUILD (draft, not published). Madeira on the Nightly 0.2.209 base with WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor and the real memory limit in the FPS overlay. Build $RUN_ID of $SHA (branch port-209). Install with siboot (Custom .ipa)."
-          if gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | .id" | grep -q .; then
+          notes="TEST BUILD A (draft, not published). Madeira Nightly 0.2.221 base with the 0.2.209 Upgrade changes (16 Wine 12.0-rc2 fixes, WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor, real memory limit in the FPS overlay) plus: double-start guard, start recovery with last working settings, Steam start watchdog, cloud recheck before missing-file decisions, 5 restorable save snapshots, diagnostics in Settings > Advanced. Build $RUN_ID of $SHA (branch port-221). Bundle ID unchanged. Install with siboot (Custom .ipa)."
+          existing=$(gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if [ -n "$existing" ]; then
+            test "$existing" = true || { echo "a published release already uses $TAG" >&2; exit 1; }
             gh release upload "$TAG" Madeira.ipa --clobber -R "${{ github.repository }}"
           else
             gh release create "$TAG" Madeira.ipa --draft --target "$SHA" \

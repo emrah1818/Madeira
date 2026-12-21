@@ -203,6 +203,9 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     void *madeira_vulkan_symbol(const char *name) { assert(!strcmp(name, "probe")); return (void *)42; }
     #endif
     static char ios_vulkan_token;
+    /* 221: vulkan_ios.c wraps every symbol with the BC and GPU-card shims. */
+    static void *madeira_vkbc_wrap_sym(const char *name, void *ptr) { (void)name; return ptr; }
+    static void *madeira_vkgpu_wrap_sym(const char *name, void *ptr) { (void)name; return ptr; }
     ''' + '\n'.join(function(adapter, head) for head in [
             'int madeira_vulkan_static_available(', 'static void *ios_vulkan_open(',
             'static void *ios_vulkan_sym(', 'static int ios_vulkan_close(',

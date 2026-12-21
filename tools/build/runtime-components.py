@@ -71,7 +71,7 @@ def safe_path(path):
 def check_binary(path, data):
     if not data:
         raise ValueError(f'empty runtime file: {path}')
-    if path.endswith(('.dll', '.exe', '.drv', '.cpl', '.acm', '.ax', '.ocx')):
+    if path.endswith(('.dll', '.exe', '.com', '.drv', '.cpl', '.acm', '.ax', '.ocx')):
         if len(data) < 64 or data[:2] != b'MZ':
             raise ValueError(f'not a PE binary: {path}')
         pe = struct.unpack_from('<I', data, 0x3c)[0]
@@ -83,7 +83,9 @@ def check_binary(path, data):
             expected = {0x8664}
         elif path.startswith('vulkan/'):
             expected = {0xa641, 0x8664}
-        elif path.startswith('i386-windows/'):
+        elif path.startswith('openal/arm64ec-windows/'):
+            expected = {0xa641, 0x8664}
+        elif path.startswith(('i386-windows/', 'openal/i386-windows/')):
             expected = {0x14c}
         if path.endswith('/dockhost.exe'):
             expected = {0x8664}

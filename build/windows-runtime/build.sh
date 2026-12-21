@@ -14,6 +14,8 @@ done < <(python3 "$R/build/windows-runtime/targets.py" arm64ec list)
 [ ${#modules[@]} -gt 0 ] || { echo 'No ARM64EC Wine modules selected' >&2; exit 1; }
 bash "$R/build/wine-pe/build-modules.sh" "${modules[@]}"
 bash "$R/build/wine-pe/build-ntdll.sh"
+python3 "$R/build/windows-runtime/targets.py" arm64ec programs
+python3 "$R/build/windows-runtime/targets.py" arm64ec extras
 python3 "$R/build/windows-runtime/targets.py" aarch64 install
 # Vulkan Wine DLLs are isolated from the default Metal farm.
 DEST="$R/app/Madeira/vulkan/arm64ec-windows" \
@@ -28,10 +30,17 @@ for arch in arm64ec aarch64; do
     X="$W/dxmt-$arch.ini"
     sed "s|@GLOBAL_SOURCE_ROOT@|$R|g" "$R/dxmt/build-$arch-win.txt" > "$X"
     # ntdll/winecrt0/dbghelp import libraries are produced by the Wine targets.
+    # Wine 11.22's libwinecrt0 (arm64ec.o) and llvm-mingw's libmingwex (chpe.o) both
+    # define the ARM64EC indirect-call helper __icall_helper_arm64ec, the same few
+    # instructions; winemetal and d3d9shim link both, so lld keeps the first one.
+    link=()
+    [ "$arch" != arm64ec ] || link=(-Dc_link_args=-Wl,--allow-multiple-definition
+                                    -Dcpp_link_args=-Wl,--allow-multiple-definition)
     if [ ! -f "$B/build.ninja" ]; then
         SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
             --cross-file "$X" --native-file "$R/dxmt/build-osx.txt" --buildtype release \
-            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false
+            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
+            "${link[@]+"${link[@]}"}"
     fi
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C "$B" -j "$JOBS"
     DEST="$R/app/Madeira/$arch-windows"
@@ -85,4 +94,7 @@ make -C "$R/wine/build-macos" -j"$JOBS" programs/msiexec/aarch64-windows/msiexec
 "$TC/aarch64-w64-mingw32-strip" --strip-debug -o "$R/app/Madeira/aarch64-windows/msiexec.exe" \
     "$R/wine/build-macos/programs/msiexec/aarch64-windows/msiexec.exe"
 
+# The source archive omits both sets of DLLs. Stage them before dependency checks.
+bash "$R/build/sdl3/build.sh"
+OAL_TAG=dc7d7054a5b4f3bec1dc23a42fd616a0847af948 bash "$R/build/openal-soft/build.sh"
 python3 "$R/build/windows-runtime/targets.py" closure

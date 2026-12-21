@@ -2,7 +2,7 @@ name: Build IPA
 
 on:
   push:
-    branches: [main, 'codex/pr-build-*']
+    branches: [main, port-221, 'codex/pr-build-*']
   pull_request:
   workflow_dispatch:
 
@@ -47,7 +47,8 @@ jobs:
           python3 tests/host/check-clean-bootstrap.py
           python3 tests/host/check-app-link-inputs.py
           python3 tests/host/check-runtime-components.py
-          python3 tests/host/check-ntdll-tls-sync.py
+          # port-221: the committed ntdll.dll predates 0.2.221; the runtime job rebuilds it and
+          # tools/build/package-ipa.sh checks the rebuilt copy (check-ntdll-tls-sync.py).
       - name: Check touch control layouts and editor
         run: python3 tests/host/check-control-presets.py
       - name: Check Steam connection recovery

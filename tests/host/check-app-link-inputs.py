@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     native_build = (root / 'build/ntdll-unix/build.sh').read_text()
     tls_check = native_build[native_build.index('if [ ${#GNUTLS_DEFS[@]} -gt 0 ]; then'):
                              native_build.index('# OpenGL:')]
+    # Wine 11.22 moved bcrypt to the Windows side (libs/symcrypt): only secur32
+    # and crypt32 still build unix libraries with the two call tables.
+    TLS_MODULES = ['secur32', 'crypt32']
     tls_probe = 'set -euo pipefail\nOBJ_DIR=$1\nGNUTLS_DEFS=(enabled)\n' + tls_check
 
     def compile_tls(module, missing=None):
@@ -53,17 +56,17 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
         subprocess.run(['xcrun', 'clang', '-x', 'c', '-c', '-', '-o', str(folder / f'{module}_unixlib.o')],
                        input=source, text=True, check=True)
 
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         compile_tls(module)
     result = subprocess.run(['bash', '-c', tls_probe, 'tls-probe', str(folder)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         for table in ['unix_call_funcs', 'unix_call_wow64_funcs']:
             compile_tls(module, f'{module}_{table}')
             result = subprocess.run(['bash', '-c', tls_probe, 'tls-probe', str(folder)], capture_output=True, text=True)
             assert result.returncode != 0 and f'{module} did not build its {table} table' in result.stderr, result.stderr
         compile_tls(module)
-    for module in ['bcrypt', 'secur32', 'crypt32']:
+    for module in TLS_MODULES:
         (folder / f'{module}_unixlib.o').unlink()
     result = subprocess.run(['bash', '-c', tls_probe.replace('GNUTLS_DEFS=(enabled)', 'GNUTLS_DEFS=()'),
                              'tls-probe', str(folder)], capture_output=True, text=True)
@@ -135,24 +138,39 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     typedef struct { PEB *Peb; struct { HANDLE UniqueProcess, UniqueThread; } ClientId; } TEB;
     static _Thread_local TEB *active_teb;
     static TEB *NtCurrentTeb(void) { return active_teb; }
+    /* 209: a thread without a TEB falls back to the process globals, and the
+       thread id comes from the unix thread data, not from the guest TEB. */
+    static PEB *peb;
+    static unsigned int pid;
+    struct thread_data { unsigned int tid; };
+    static _Thread_local struct thread_data thread_data;
+    static struct thread_data *get_thread_data(void) { return &thread_data; }
+    #define ULongToHandle(x) ((HANDLE)(uintptr_t)(x))
     ''' + '\n'.join(function(env_source, head) for head in heads) + '''
     static void *check_guest(void *arg)
     {
         uintptr_t id = (uintptr_t)arg;
-        PEB peb = {0};
-        TEB first = { &peb, { (void *)(id * 10), (void *)(id * 10 + 1) } };
-        TEB second = { &peb, { (void *)(id * 100), (void *)(id * 100 + 1) } };
+        PEB guest_peb = {0};
+        TEB first = { &guest_peb, { (void *)(id * 10), (void *)(id * 10 + 1) } };
+        TEB second = { &guest_peb, { (void *)(id * 100), (void *)(id * 100 + 1) } };
+        thread_data.tid = (unsigned int)(id * 1000);
         for (int i = 0; i < 10000; ++i)
         {
             active_teb = i & 1 ? &first : &second;
             assert(RtlGetCurrentPeb() == active_teb->Peb);
             assert(PsGetCurrentProcessId() == active_teb->ClientId.UniqueProcess);
-            assert(PsGetCurrentThreadId() == active_teb->ClientId.UniqueThread);
+            assert(PsGetCurrentThreadId() == ULongToHandle(id * 1000));
         }
+        active_teb = NULL;
+        assert(RtlGetCurrentPeb() == peb);
+        assert(PsGetCurrentProcessId() == ULongToHandle(pid));
         return 0;
     }
     int main(void)
     {
+        static PEB process_peb;
+        peb = &process_peb;
+        pid = 4242;
         pthread_t first, second;
         assert(!pthread_create(&first, 0, check_guest, (void *)1));
         assert(!pthread_create(&second, 0, check_guest, (void *)2));
@@ -160,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
         assert(!pthread_join(second, 0));
     }
     ''')
-        print('PASS Wine 11 exports follow guest TEB changes across threads; ALPC/input build inputs are present')
+        print('PASS Wine 11 exports follow guest TEB changes across threads, fall back without a TEB and take the unix thread id; ALPC/input build inputs are present')
 
     if 'static NSString *madeira_vulkan_library(' in bridge:
         vulkan = '''

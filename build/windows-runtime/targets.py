@@ -13,21 +13,27 @@ ROOT = Path(__file__).resolve().parents[2]
 DXMT = {'d3d9.dll', 'd3d9shim.dll', 'd3d9-emulated.dll', 'd3d10core.dll',
         'd3d11.dll', 'dxgi.dll', 'winemetal.dll', 'nvapi64.dll'}
 CUSTOM = {'faultrep.dll', 'madeira_d3d12.dll', 'xtajit64.dll', 'xtajit.dll',
+          'sdl3.dll', 'sdl3-notices.txt',
           'dockhost.exe', 'dock-notices.txt', 'wineios.drv', 'tftrace-x64.dll'}
+# Farm names this Wine does not build for the arch asked (ENABLE_ARCHS), per arch.
+SKIPPED = {}
 
 
 def targets(arch, names=None):
     modules = {}
     for category in ('dlls', 'programs'):
         for makefile in (ROOT / 'wine' / category).glob('*/Makefile.in'):
-            match = re.search(r'^MODULE\s*=\s*(\S+)', makefile.read_text(), re.M)
+            text = makefile.read_text()
+            match = re.search(r'^MODULE\s*=\s*(\S+)', text, re.M)
             if match:
-                modules[match[1].lower()] = (makefile.parent.name, category, match[1])
+                archs = re.search(r'^ENABLE_ARCHS\s*=\s*(.*)$', text, re.M)
+                modules[match[1].lower()] = (makefile.parent.name, category, match[1],
+                                             archs[1].split() if archs else None)
     result = []
     farm = ROOT / f'app/Madeira/{arch}-windows'
     if names is None:
         required = json.loads((ROOT / 'tools/build/runtime-components.json').read_text())['windows']['required']
-        names = {p.name for p in farm.iterdir()} | {
+        names = {p.name for p in farm.iterdir() if p.is_file()} | {
             Path(p).name for p in required if p.startswith(f'{arch}-windows/')}
     for dest in sorted(farm / name for name in names):
         name = dest.name.lower()
@@ -40,24 +46,50 @@ def targets(arch, names=None):
             if dest.suffix.lower() in {'.exe', '.tlb'} or name.startswith('.'):
                 continue  # versioned test programs and type libraries
             raise ValueError(f'No source owner for {dest.relative_to(ROOT)}')
-        directory, category, module = modules[source]
+        directory, category, module, archs = modules[source]
+        # Wine 11.22 builds some old modules (crtdll, d3d8, dplay, msvcr70, ...) for
+        # i386 only, so there is no rule for them here: the farm keeps its
+        # committed prebuilt file. A $(VARIABLE) list is left to make.
+        if archs and not any(a.startswith('$(') for a in archs) and arch not in archs:
+            print(f'targets: {dest.name} is not built for {arch} by this Wine '
+                  f'(ENABLE_ARCHS = {" ".join(archs)}); keeping the committed file', file=sys.stderr)
+            SKIPPED.setdefault(arch, set()).add(dest.name)
+            continue
         result.append((f'{category}/{directory}/{arch}-windows/{module}', dest.name, directory))
     if not result:
         raise ValueError(f'No Wine targets selected for {arch}')
     return result
 
 
-def install(arch, selected):
-    build = ROOT / 'wine/build-macos'
+def install(arch, selected, dest_dir=None):
+    if not selected:
+        return
+    build = ROOT / ('wine/build-arm64ec' if arch == 'arm64ec' else 'wine/build-macos')
+    dest_dir = dest_dir or ROOT / f'app/Madeira/{arch}-windows'
+    dest_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(['make', '-C', str(build), '-j' + os.environ.get('JOBS', '8'),
                     *(target for target, _, _ in selected)], check=True)
-    strip = ROOT / 'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/aarch64-w64-mingw32-strip'
+    strip = ROOT / f'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/{arch}-w64-mingw32-strip'
     for target, name, _ in selected:
-        dest = ROOT / f'app/Madeira/{arch}-windows' / name
+        dest = dest_dir / name
         shutil.copyfile(build / target, str(dest) + '.tmp')
         if dest.suffix != '.tlb':
             subprocess.run([str(strip), '--strip-debug', str(dest) + '.tmp'], check=True)
         Path(str(dest) + '.tmp').replace(dest)
+
+
+def extra_targets():
+    # Keep optional modules out of the default set. Never replace a base file.
+    def names(filename):
+        lines = (ROOT / 'build/wine-pe' / filename).read_text().splitlines()
+        return {s for s in lines if s and not s.startswith('#')}
+    extra = names('extra-modules.txt')
+    if extra & names('arm64ec-base-184.txt'):
+        raise ValueError('extra modules overlap the base inventory')
+    selected = targets('arm64ec', extra)
+    if {name for _, name, _ in selected} | SKIPPED.get('arm64ec', set()) != extra:
+        raise ValueError('incomplete Wine extra module source inventory')
+    return selected
 
 
 def close_imports():
@@ -89,7 +121,32 @@ def main():
         close_imports()
         return
     arch, action = sys.argv[1:]
+    if arch == 'arm64ec' and action in ('extras', 'check-extras'):
+        selected = extra_targets()
+        if action == 'extras':
+            # An optional module configure turned off on this host (kerberos without
+            # GSSAPI/krb5) has no rules in the build tree: it is simply not produced,
+            # as extra-modules.txt allows.
+            makefile = ROOT / 'wine/build-arm64ec/Makefile'
+            rules = makefile.read_text() if makefile.exists() else ''
+            built = []
+            for item in selected:
+                directory = item[0].rsplit('/', 2)[0]
+                if rules and not re.search(rf'^{re.escape(directory)}/', rules, re.M):
+                    print(f'targets: {item[1]} is turned off by configure here; not produced', file=sys.stderr)
+                    continue
+                built.append(item)
+            selected = built
+            install(arch, selected, ROOT / 'app/Madeira/arm64ec-windows/extra-modules/arm64ec-windows')
+        print(f'{len(selected)} extra Wine targets')
+        return
     selected = targets(arch)
+    if arch == 'arm64ec':
+        programs = [item for item in selected if item[0].startswith('programs/')]
+        if action == 'programs':
+            install(arch, programs)
+            return
+        selected = [item for item in selected if item not in programs]
     if action == 'list':
         print('\n'.join(directory if name != 'd3d9-wined3d.dll' else 'd3d9-wined3d'
                         for _, name, directory in selected))

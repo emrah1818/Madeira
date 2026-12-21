@@ -48,7 +48,10 @@
       "tools/build/build-runtime-component.sh",
       "tools/check-wine-media-dlls.py",
       "build/wineios-drv/**",
-      "build/tftrace/*.c"
+      "build/tftrace/*.c",
+      "build/sdl3/build.sh",
+      "build/openal-soft/build.sh",
+      "build/openal-soft/patches/**"
     ],
     "outputs": [
       "arm64ec-windows/*",
@@ -56,7 +59,9 @@
       "vulkan/arm64ec-windows/winevulkan.dll",
       "vulkan/arm64ec-windows/vulkan-1.dll",
       "compat/love/*",
-      "licenses/LuaJIT-MIT.txt"
+      "licenses/LuaJIT-MIT.txt",
+      "openal/*",
+      "licenses/OpenAL-Soft-*.txt"
     ],
     "required": [
       "arm64ec-windows/ntdll.dll",
@@ -76,7 +81,24 @@
       "compat/love/lua51.dll",
       "licenses/LuaJIT-MIT.txt",
       "arm64ec-windows/wineios.drv",
-      "arm64ec-windows/tftrace-x64.dll"
+      "arm64ec-windows/tftrace-x64.dll",
+      "arm64ec-windows/SDL3.dll",
+      "arm64ec-windows/sdl3-notices.txt",
+      "openal/arm64ec-windows/OpenAL32.dll",
+      "openal/i386-windows/OpenAL32.dll",
+      "licenses/OpenAL-Soft-LGPL-2.txt",
+      "licenses/OpenAL-Soft-pffft.txt",
+      "licenses/OpenAL-Soft-BSD-3-Clause.txt",
+      "licenses/OpenAL-Soft-HRTF-KEMAR.txt",
+      "arm64ec-windows/advpack.dll",
+      "arm64ec-windows/bluetoothapis.dll",
+      "arm64ec-windows/dbgcore-optin.dll",
+      "arm64ec-windows/evr.dll",
+      "arm64ec-windows/msttsengine.dll",
+      "arm64ec-windows/sapi.dll",
+      "arm64ec-windows/wineconsole.exe",
+      "arm64ec-windows/chcp.com",
+      "aarch64-windows/wineios.drv"
     ],
     "prebuilt": [
       "aarch64-windows/child-test.exe",

@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.0"
+#define DU_VERSION "0.1.1"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -91,7 +91,16 @@ void Log(const char* fmt, ...) {
     fflush(g_log);
 }
 
-thread_local bool t_busy = false;  // this DLL's own D3D11 calls: the hooks pass them through
+thread_local bool t_busy = false;
+
+// How often each hook ran (logged by the heartbeat thread).
+enum { C_CreatePs, C_CreateVs, C_CreateSampler, C_CreateDeferred, C_SwapChain, C_Present, C_ImmDraw, C_DefDraw,
+       C_Viewports, C_Exec, C_Finish, C_Taa, C_Count };
+const char* const kCounterNames[C_Count] = {"CreatePixelShader", "CreateVertexShader", "CreateSamplerState",
+    "CreateDeferredContext", "swap chains", "Present", "draws (main)", "draws (deferred)", "RSSetViewports",
+    "ExecuteCommandList", "FinishCommandList", "TAA passes"};
+std::atomic<uint64_t> g_count[C_Count];
+inline void Count(int c) { g_count[c].fetch_add(1, std::memory_order_relaxed); }  // this DLL's own D3D11 calls: the hooks pass them through
 
 template <typename T>
 void SafeRelease(T*& p) {
@@ -234,16 +243,26 @@ void Hook(void* obj, std::initializer_list<std::pair<int, void*>> slots, const c
     t.vtbl = vtbl;
     for (auto& s : slots) t.orig[s.first] = vtbl[s.first];
     g_tableCount.store(n + 1, std::memory_order_release);
-    int patched = 0;
+    int patched = 0, stuck = 0;
     for (auto& s : slots) {
         DWORD old;
         if (VirtualProtect(&vtbl[s.first], sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) {
             vtbl[s.first] = s.second;
             VirtualProtect(&vtbl[s.first], sizeof(void*), old, &old);
             ++patched;
+            if (*static_cast<void* volatile*>(&vtbl[s.first]) == s.second) ++stuck;
         }
     }
-    Log("hooked %s: %d of %zu entries", what, patched, slots.size());
+    HMODULE owner = nullptr;
+    wchar_t name[MAX_PATH] = L"?";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(vtbl), &owner) && owner) {
+        GetModuleFileNameW(owner, name, MAX_PATH);
+        const wchar_t* slash = wcsrchr(name, L'\\');
+        if (slash) memmove(name, slash + 1, (wcslen(slash + 1) + 1) * sizeof(wchar_t));
+    }
+    Log("hooked %s: %d of %zu entries (%d read back), table %p in %ls (module at %p), entry 0 was %p", what, patched,
+        slots.size(), stuck, (void*)vtbl, name, (void*)owner, t.orig[slots.begin()->first]);
 }
 
 // vtable slots (mingw-w64 d3d11_1.h / dxgi1_2.h order)
@@ -334,6 +353,8 @@ void RecordShader(void* shader, const void* code, size_t size, bool vertex) {
         const std::string s(static_cast<const char*>(code), size);
         world = s.find("ViewProj") != std::string::npos;
     }
+    if (id == 0x40e6b08fu || id == 0x5921bc7eu || id == 0xf2011a7bu)
+        Log("game shader %08x created (%s)", id, id == 0x40e6b08fu ? "TAA" : id == 0x5921bc7eu ? "stretch" : "tonemap");
     std::lock_guard<std::mutex> lock(g_shaderMutex);
     g_shaderIds[shader] = id;
     g_decls[id] = std::move(decls);
@@ -782,8 +803,17 @@ constexpr uint32_t kBlitPs = 0x5921bc7e;
 constexpr uint32_t kTonemapPs = 0xf2011a7b;
 
 // The TAA draw. True: skipped (MetalFX ran, or the colour was passed on for the stretch).
+bool g_taaSeen = false;
+bool g_presentLive = false;
+
 bool OnTaa(ID3D11DeviceContext* context, const PassState& ps) {
+    Count(C_Taa);
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_taaSeen) {
+        g_taaSeen = true;
+        Log("first TAA pass: viewport %gx%g, colour %s, depth %s, flags %s, cb0 %s", ps.vp.Width, ps.vp.Height,
+            ps.psSrv[0] ? "yes" : "NO", ps.psSrv[1] ? "yes" : "NO", ps.psSrv[4] ? "yes" : "NO", ps.psCb0.buffer ? "yes" : "NO");
+    }
     int index = -1, lists = 0, best = 0;
     for (const auto& [i, n] : g_frameIndices) {
         lists += n;
@@ -1020,6 +1050,7 @@ void SetViewportsRaw(ID3D11DeviceContext* c, UINT n, const D3D11_VIEWPORT* v) {
 
 // Scene viewports on the deferred contexts get the sub-pixel jitter (DigimonDLSS UpscalerOnViewports).
 void STDMETHODCALLTYPE H_RSSetViewports(ID3D11DeviceContext* c, UINT n, const D3D11_VIEWPORT* vps) {
+    Count(C_Viewports);
     if (t_busy || !n || !vps || n > 8) {
         SetViewportsRaw(c, n, vps);
         return;
@@ -1052,6 +1083,7 @@ void STDMETHODCALLTYPE H_RSSetViewports(ID3D11DeviceContext* c, UINT n, const D3
 }
 
 HRESULT STDMETHODCALLTYPE H_FinishCommandList(ID3D11DeviceContext* c, BOOL restore, ID3D11CommandList** list) {
+    Count(C_Finish);
     const HRESULT hr = Orig<FinishFn>(c, kFinishCommandList)(c, restore, list);
     if (SUCCEEDED(hr) && list && *list && !t_busy) {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -1065,6 +1097,7 @@ HRESULT STDMETHODCALLTYPE H_FinishCommandList(ID3D11DeviceContext* c, BOOL resto
 }
 
 void STDMETHODCALLTYPE H_ExecuteCommandList(ID3D11DeviceContext* c, ID3D11CommandList* list, BOOL restore) {
+    Count(C_Exec);
     if (IsImm(c) && !t_busy && list) {
         std::lock_guard<std::mutex> lock(g_mutex);
         auto it = g_listIndex.find(list);
@@ -1153,16 +1186,22 @@ bool OnTonemap(ID3D11DeviceContext* c, const PassState& ps, bool indexed, UINT c
     return true;
 }
 
+void OnPresent();
+
 // True: the game's draw is replaced.
 bool OnFullscreen(ID3D11DeviceContext* c, bool indexed, UINT count, UINT start, INT base) {
     const PassState ps = g_state;
-    if (ps.ps == kTaaPs) return OnTaa(c, ps);
+    if (ps.ps == kTaaPs) {
+        if (!g_presentLive) OnPresent();  // the frame starts here when Present can't be seen
+        return OnTaa(c, ps);
+    }
     if (ps.ps == kBlitPs) return OnStretch(c, ps);
     if (ps.ps == kTonemapPs) return OnTonemap(c, ps, indexed, count, start, base);
     return false;
 }
 
 void STDMETHODCALLTYPE H_Draw(ID3D11DeviceContext* c, UINT n, UINT start) {
+    Count(IsImm(c) ? C_ImmDraw : C_DefDraw);
     if (IsImm(c) && !t_busy) {
         BeforeDraw(c);
         if (n <= 4 && OnFullscreen(c, false, n, start, 0)) return;
@@ -1171,6 +1210,7 @@ void STDMETHODCALLTYPE H_Draw(ID3D11DeviceContext* c, UINT n, UINT start) {
 }
 
 void STDMETHODCALLTYPE H_DrawIndexed(ID3D11DeviceContext* c, UINT n, UINT start, INT base) {
+    Count(IsImm(c) ? C_ImmDraw : C_DefDraw);
     if (IsImm(c) && !t_busy) {
         BeforeDraw(c);
         if (n <= 6 && OnFullscreen(c, true, n, start, base)) return;
@@ -1179,11 +1219,13 @@ void STDMETHODCALLTYPE H_DrawIndexed(ID3D11DeviceContext* c, UINT n, UINT start,
 }
 
 void STDMETHODCALLTYPE H_DrawInstanced(ID3D11DeviceContext* c, UINT n, UINT inst, UINT start, UINT startInst) {
+    Count(IsImm(c) ? C_ImmDraw : C_DefDraw);
     if (IsImm(c) && !t_busy) BeforeDraw(c);
     Orig<DrawInstancedFn>(c, kDrawInstanced)(c, n, inst, start, startInst);
 }
 
 void STDMETHODCALLTYPE H_DrawIndexedInstanced(ID3D11DeviceContext* c, UINT n, UINT inst, UINT start, INT base, UINT startInst) {
+    Count(IsImm(c) ? C_ImmDraw : C_DefDraw);
     if (IsImm(c) && !t_busy) BeforeDraw(c);
     Orig<DrawIndexedInstancedFn>(c, kDrawIndexedInstanced)(c, n, inst, start, base, startInst);
 }
@@ -1218,6 +1260,7 @@ typedef HRESULT(STDMETHODCALLTYPE* CreateDeferred1Fn)(ID3D11Device1*, UINT, ID3D
 
 HRESULT STDMETHODCALLTYPE H_CreatePixelShader(ID3D11Device* d, const void* code, SIZE_T size, ID3D11ClassLinkage* l,
                                               ID3D11PixelShader** out) {
+    Count(C_CreatePs);
     const HRESULT hr = Orig<CreatePsFn>(d, kCreatePixelShader)(d, code, size, l, out);
     if (SUCCEEDED(hr) && out && *out && !t_busy) RecordShader(*out, code, size, false);
     return hr;
@@ -1225,12 +1268,14 @@ HRESULT STDMETHODCALLTYPE H_CreatePixelShader(ID3D11Device* d, const void* code,
 
 HRESULT STDMETHODCALLTYPE H_CreateVertexShader(ID3D11Device* d, const void* code, SIZE_T size, ID3D11ClassLinkage* l,
                                                ID3D11VertexShader** out) {
+    Count(C_CreateVs);
     const HRESULT hr = Orig<CreateVsFn>(d, kCreateVertexShader)(d, code, size, l, out);
     if (SUCCEEDED(hr) && out && *out && !t_busy) RecordShader(*out, code, size, true);
     return hr;
 }
 
 HRESULT STDMETHODCALLTYPE H_CreateSamplerState(ID3D11Device* d, const D3D11_SAMPLER_DESC* desc, ID3D11SamplerState** out) {
+    Count(C_CreateSampler);
     const HRESULT hr = Orig<CreateSamplerFn>(d, kCreateSamplerState)(d, desc, out);
     if (SUCCEEDED(hr) && out && *out && desc && !t_busy) {
         std::lock_guard<std::mutex> lock(g_samplerMutex);
@@ -1246,12 +1291,14 @@ HRESULT STDMETHODCALLTYPE H_CreateSamplerState(ID3D11Device* d, const D3D11_SAMP
 }
 
 HRESULT STDMETHODCALLTYPE H_CreateDeferredContext(ID3D11Device* d, UINT flags, ID3D11DeviceContext** out) {
+    Count(C_CreateDeferred);
     const HRESULT hr = Orig<CreateDeferredFn>(d, kCreateDeferredContext)(d, flags, out);
     if (SUCCEEDED(hr) && out && *out) HookContext(*out, "deferred context");
     return hr;
 }
 
 HRESULT STDMETHODCALLTYPE H_CreateDeferredContext1(ID3D11Device1* d, UINT flags, ID3D11DeviceContext1** out) {
+    Count(C_CreateDeferred);
     const HRESULT hr = Orig<CreateDeferred1Fn>(d, kCreateDeferredContext1)(d, flags, out);
     if (SUCCEEDED(hr) && out && *out) HookContext(*out, "deferred context");
     return hr;
@@ -1287,14 +1334,17 @@ void PollPad() {
     bool both = false;
     for (DWORD i = 0; i < 4 && !both; ++i) {
         XState s = {};
-        if (g_xinput(i, &s) == ERROR_SUCCESS) both = (s.buttons & 0x00C0) == 0x00C0;  // LEFT_THUMB | RIGHT_THUMB
+        if (g_xinput(i, &s) != ERROR_SUCCESS) continue;
+        static bool seen[4];
+        if (!seen[i]) seen[i] = true, Log("controller %lu connected (XInput)", static_cast<unsigned long>(i));
+        both = (s.buttons & 0x00C0) == 0x00C0;  // LEFT_THUMB | RIGHT_THUMB
     }
     if (!both) {
         g_padHeld = 0;
         g_padLatched = false;
         return;
     }
-    if (g_padLatched || ++g_padHeld < 20) return;  // held for about 20 frames
+    if (g_padLatched || ++g_padHeld < 6) return;  // held for about 0.3 s
     g_padLatched = true;
     // Off -> Native AA -> Quality -> Balanced -> Performance -> Ultra Performance -> Off
     if (!g_cfg.enabled) g_cfg.enabled = true, g_cfg.mode = 0;
@@ -1306,25 +1356,32 @@ void PollPad() {
     g_upscaleBroken = false;
 }
 
-void OnPresent() {
-    ++g_presents;
-    if ((g_presents % 30) == 0 && IniChanged()) {
-        std::lock_guard<std::mutex> lock(g_mutex);
+// The settings and the controller: from the heartbeat thread, so they work whatever the game presents through.
+void PollSettings() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    static int tick = 0;
+    if ((++tick % 20) == 0 && IniChanged()) {
         LoadSettings();
         g_reset = true;
         g_upscaleBroken = false;
     }
+    PollPad();
+}
+
+// Once a frame: at Present, or at the TAA pass when the Present hook never ran.
+void OnPresent() {
+    ++g_presents;
     float scale;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        PollPad();
         ++g_recordIndex;
         if (g_listIndex.size() > 256) g_listIndex.clear();
         g_pending.set = false;
         g_beforeTaa = true;
         g_immJittered = false;
         g_nativeFrame = false;
-        scale = g_cfg.enabled && !g_upscaleBroken ? kModes[g_cfg.mode].scale : 1.0f;
+        // No lower render size before the TAA pass has been found: nothing would bring it back up.
+        scale = g_cfg.enabled && !g_upscaleBroken && g_taaSeen ? kModes[g_cfg.mode].scale : 1.0f;
         const float r = scale > 0 ? 1.0f / scale : 1.0f;
         g_jitterPhases = std::min(128, std::max(32, static_cast<int>(std::ceil(8.0f * r * r))));
         if (g_presents == 1) Log("first present");
@@ -1342,16 +1399,22 @@ typedef HRESULT(STDMETHODCALLTYPE* PresentFn)(IDXGISwapChain*, UINT, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* Present1Fn)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
 
 HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags) {
+    Count(C_Present);
+    g_presentLive = true;
     if (!(flags & DXGI_PRESENT_TEST)) OnPresent();
     return Orig<PresentFn>(sc, kPresent)(sc, sync, flags);
 }
 
 HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
+    Count(C_Present);
+    g_presentLive = true;
     if (!(flags & DXGI_PRESENT_TEST)) OnPresent();
     return Orig<Present1Fn>(sc, kPresent1)(sc, sync, flags, p);
 }
 
 void HookSwapChain(IUnknown* sc) {
+    Count(C_SwapChain);
+    Log("swap chain created");
     IDXGISwapChain1* sc1 = nullptr;
     if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain1), reinterpret_cast<void**>(&sc1))) && sc1) {
         Hook(sc1, {{kPresent, (void*)H_Present}, {kPresent1, (void*)H_Present1}}, "swap chain");
@@ -1362,7 +1425,9 @@ void HookSwapChain(IUnknown* sc) {
     if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain), reinterpret_cast<void**>(&sc0))) && sc0) {
         Hook(sc0, {{kPresent, (void*)H_Present}}, "swap chain (DXGI 1.0)");
         sc0->Release();
+        return;
     }
+    Log("swap chain: neither IDXGISwapChain1 nor IDXGISwapChain (not hooked)");
 }
 
 typedef HRESULT(STDMETHODCALLTYPE* CreateSwapChainFn)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
@@ -1522,6 +1587,26 @@ int PatchImports(HMODULE mod) {
     return n;
 }
 
+DWORD WINAPI Heartbeat(LPVOID) {
+    const DWORD start = GetTickCount();
+    DWORD next = 5000;
+    for (;;) {
+        Sleep(50);
+        PollSettings();
+        const DWORD t = GetTickCount() - start;
+        if (t < next) continue;
+        next = t < 30000 ? next + 5000 : t < 120000 ? next + 30000 : next + 120000;
+        std::string line;
+        char buf[64];
+        for (int i = 0; i < C_Count; ++i) {
+            snprintf(buf, sizeof(buf), "%s%s %llu", i ? ", " : "", kCounterNames[i],
+                     static_cast<unsigned long long>(g_count[i].load()));
+            line += buf;
+        }
+        Log("calls: %s", line.c_str());
+    }
+}
+
 }  // namespace
 
 // For the dinput8.dll that loads this one: nothing to call, the hooks are set in DllMain.
@@ -1543,5 +1628,6 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     FindRenderScale();
     const int n = PatchImports(GetModuleHandleW(nullptr));
     Log("%d import(s) hooked in the exe%s", n, n ? "" : " -- the game's device can't be found, nothing will change");
+    if (HANDLE h = CreateThread(nullptr, 0, Heartbeat, nullptr, 0, nullptr)) CloseHandle(h);
     return TRUE;
 }

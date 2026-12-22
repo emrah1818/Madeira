@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.2"
+#define DU_VERSION "0.1.3"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -95,10 +95,10 @@ thread_local bool t_busy = false;
 
 // How often each hook ran (logged by the heartbeat thread).
 enum { C_CreatePs, C_CreateVs, C_CreateSampler, C_CreateDeferred, C_SwapChain, C_Present, C_ImmDraw, C_DefDraw,
-       C_Viewports, C_Exec, C_Finish, C_Taa, C_Count };
+       C_Viewports, C_Exec, C_Finish, C_Taa, C_TaaBindImm, C_TaaBindDef, C_Count };
 const char* const kCounterNames[C_Count] = {"CreatePixelShader", "CreateVertexShader", "CreateSamplerState",
     "CreateDeferredContext", "swap chains", "Present", "draws (main)", "draws (deferred)", "RSSetViewports",
-    "ExecuteCommandList", "FinishCommandList", "TAA passes"};
+    "ExecuteCommandList", "FinishCommandList", "TAA passes", "TAA shader set (main)", "TAA shader set (deferred)"};
 std::atomic<uint64_t> g_count[C_Count];
 inline void Count(int c) { g_count[c].fetch_add(1, std::memory_order_relaxed); }  // this DLL's own D3D11 calls: the hooks pass them through
 
@@ -1004,7 +1004,11 @@ void STDMETHODCALLTYPE H_PSSetShaderResources(ID3D11DeviceContext* c, UINT start
 }
 
 void STDMETHODCALLTYPE H_PSSetShader(ID3D11DeviceContext* c, ID3D11PixelShader* s, ID3D11ClassInstance* const* ci, UINT n) {
-    if (IsImm(c) && !t_busy) g_state.ps = ShaderId(s);
+    if (!t_busy) {
+        const uint32_t id = ShaderId(s);
+        if (id == 0x40e6b08fu) Count(IsImm(c) ? C_TaaBindImm : C_TaaBindDef);
+        if (IsImm(c)) g_state.ps = id;
+    }
     Orig<SetPsFn>(c, kPSSetShader)(c, s, ci, n);
 }
 
@@ -1230,6 +1234,12 @@ void OnPresent();
 // True: the game's draw is replaced.
 bool OnFullscreen(ID3D11DeviceContext* c, bool indexed, UINT count, UINT start, INT base) {
     const PassState ps = g_state;
+    {
+        static std::unordered_set<uint32_t> seen;
+        if (seen.size() < 48 && seen.insert(ps.ps).second)
+            Log("full-screen pass on the main context: ps%08x, %u %s, viewport %gx%g at %g,%g", ps.ps, count,
+                indexed ? "indices" : "vertices", ps.vp.Width, ps.vp.Height, ps.vp.TopLeftX, ps.vp.TopLeftY);
+    }
     if (ps.ps == kTaaPs) {
         if (!g_presentLive) OnPresent();  // the frame starts here when Present can't be seen
         return OnTaa(c, ps);

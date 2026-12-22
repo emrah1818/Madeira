@@ -17,6 +17,7 @@
 #include <windows.h>
 #include <d3d11_1.h>
 #include <dxgi1_2.h>
+#include <dxgi1_6.h>
 
 #include <atomic>
 #include <cmath>
@@ -36,7 +37,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.7"
+#define DU_VERSION "0.1.8"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -131,6 +132,7 @@ struct Settings {
     bool biasMask = true;
     bool textureDetail = true;
     bool padToggle = true;
+    int videoMemoryMB = 4096;  // reported to the game; 0 keeps what DXMT says
 } g_cfg;
 
 std::wstring IniPath() { return g_exeDir + L"DigimonUpscale.ini"; }
@@ -158,7 +160,10 @@ void WriteDefaultIni() {
               "; objects the game keeps out of its TAA are taken mostly from the current frame\n"
               "BiasMask=1\n"
               "; L3 + R3 steps through Off, the modes and back\n"
-              "PadToggle=1\n",
+              "PadToggle=1\n"
+              "; Video memory (MB) the game is told about. DXMT says 1024, and the game then\n"
+              "; skips its TAA, which this mod needs. 0 = leave it as DXMT says.\n"
+              "VideoMemoryMB=4096\n",
               f);
         fclose(f);
     }
@@ -180,6 +185,7 @@ void LoadSettings() {
     g_cfg.textureDetail = IniInt(L"TextureDetail", 1) != 0;
     g_cfg.biasMask = IniInt(L"BiasMask", 1) != 0;
     g_cfg.padToggle = IniInt(L"PadToggle", 1) != 0;
+    g_cfg.videoMemoryMB = IniInt(L"VideoMemoryMB", 4096);
     if (g_cfg.mode < 0 || g_cfg.mode >= kModeCount) g_cfg.mode = 1;
     if (!(g_cfg.sharpness >= 0.0f && g_cfg.sharpness <= 1.0f)) g_cfg.sharpness = 0.0f;
     Log("settings: %s, mode %s, sharpness %.2f, jitter %d (flip %d/%d), texture detail %d, bias mask %d, pad %d",
@@ -1722,7 +1728,100 @@ HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnknown* d
     return hr;
 }
 
+// ---- what the adapter reports --------------------------------------------------------------
+typedef HRESULT(STDMETHODCALLTYPE* AdDescFn)(IDXGIAdapter*, void*);
+typedef HRESULT(STDMETHODCALLTYPE* AdVmiFn)(IDXGIAdapter3*, UINT, DXGI_MEMORY_SEGMENT_GROUP, DXGI_QUERY_VIDEO_MEMORY_INFO*);
+std::atomic<int> g_descLogs{0};
+
+// DXGI_ADAPTER_DESC, DESC1, DESC2 and DESC3 share the layout up to the memory sizes.
+void RaiseMemory(void* d, const char* which) {
+    auto* desc = static_cast<DXGI_ADAPTER_DESC*>(d);
+    const SIZE_T before = desc->DedicatedVideoMemory;
+    if (g_cfg.videoMemoryMB > 0) {
+        const SIZE_T want = static_cast<SIZE_T>(g_cfg.videoMemoryMB) << 20;
+        if (desc->DedicatedVideoMemory < want) desc->DedicatedVideoMemory = want;
+    }
+    if (g_descLogs++ < 12)
+        Log("game reads the adapter (%s): video memory %llu MB, reported as %llu MB", which,
+            static_cast<unsigned long long>(before >> 20), static_cast<unsigned long long>(desc->DedicatedVideoMemory >> 20));
+}
+HRESULT STDMETHODCALLTYPE H_AdGetDesc(IDXGIAdapter* a, void* d) {
+    const HRESULT hr = Orig<AdDescFn>(a, 8)(a, d);
+    if (SUCCEEDED(hr) && d && !t_busy) RaiseMemory(d, "GetDesc");
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_AdGetDesc1(IDXGIAdapter* a, void* d) {
+    const HRESULT hr = Orig<AdDescFn>(a, 10)(a, d);
+    if (SUCCEEDED(hr) && d && !t_busy) RaiseMemory(d, "GetDesc1");
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_AdGetDesc2(IDXGIAdapter* a, void* d) {
+    const HRESULT hr = Orig<AdDescFn>(a, 11)(a, d);
+    if (SUCCEEDED(hr) && d && !t_busy) RaiseMemory(d, "GetDesc2");
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_AdQueryVmi(IDXGIAdapter3* a, UINT node, DXGI_MEMORY_SEGMENT_GROUP g, DXGI_QUERY_VIDEO_MEMORY_INFO* i) {
+    const HRESULT hr = Orig<AdVmiFn>(a, 14)(a, node, g, i);
+    static std::atomic<int> logs{0};
+    if (SUCCEEDED(hr) && i && !t_busy && logs++ < 6)
+        Log("game asks QueryVideoMemoryInfo(%d): budget %llu MB, used %llu MB (left as is)", static_cast<int>(g),
+            static_cast<unsigned long long>(i->Budget >> 20), static_cast<unsigned long long>(i->CurrentUsage >> 20));
+    return hr;
+}
+void HookAdapter(void* a) {
+    if (!a) return;
+    IDXGIAdapter3* a3 = nullptr;
+    const bool v3 = SUCCEEDED(static_cast<IUnknown*>(a)->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&a3))) && a3 == a;
+    if (a3) a3->Release();
+    if (v3)
+        Hook(a, {{8, (void*)H_AdGetDesc}, {10, (void*)H_AdGetDesc1}, {11, (void*)H_AdGetDesc2}, {14, (void*)H_AdQueryVmi}}, "DXGI adapter");
+    else
+        Hook(a, {{8, (void*)H_AdGetDesc}}, "DXGI adapter (basic)");
+}
+typedef HRESULT(STDMETHODCALLTYPE* EnumAdFn)(IDXGIFactory*, UINT, void**);
+typedef HRESULT(STDMETHODCALLTYPE* EnumAdLuidFn)(IDXGIFactory*, LUID, REFIID, void**);
+typedef HRESULT(STDMETHODCALLTYPE* EnumAdPrefFn)(IDXGIFactory*, UINT, DXGI_GPU_PREFERENCE, REFIID, void**);
+HRESULT STDMETHODCALLTYPE H_EnumAdapters(IDXGIFactory* f, UINT i, void** out) {
+    const HRESULT hr = Orig<EnumAdFn>(f, 7)(f, i, out);
+    if (SUCCEEDED(hr) && out && !t_busy) HookAdapter(*out);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_EnumAdapters1(IDXGIFactory* f, UINT i, void** out) {
+    const HRESULT hr = Orig<EnumAdFn>(f, 12)(f, i, out);
+    if (SUCCEEDED(hr) && out && !t_busy) HookAdapter(*out);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_EnumAdapterByLuid(IDXGIFactory* f, LUID l, REFIID r, void** out) {
+    const HRESULT hr = Orig<EnumAdLuidFn>(f, 26)(f, l, r, out);
+    if (SUCCEEDED(hr) && out && !t_busy) HookAdapter(*out);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_EnumAdapterByGpuPreference(IDXGIFactory* f, UINT i, DXGI_GPU_PREFERENCE p, REFIID r, void** out) {
+    const HRESULT hr = Orig<EnumAdPrefFn>(f, 29)(f, i, p, r, out);
+    if (SUCCEEDED(hr) && out && !t_busy) HookAdapter(*out);
+    return hr;
+}
+
 void HookFactory(IUnknown* f) {
+    {
+        IDXGIFactory6* f6 = nullptr;
+        const bool v6 = SUCCEEDED(f->QueryInterface(__uuidof(IDXGIFactory6), reinterpret_cast<void**>(&f6))) && f6;
+        IDXGIFactory2* fx = nullptr;
+        if (SUCCEEDED(f->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&fx))) && fx) {
+            if (v6 && static_cast<void*>(f6) == static_cast<void*>(fx))
+                Hook(fx, {{kCreateSwapChain, (void*)H_CreateSwapChain}, {kCreateSwapChainForHwnd, (void*)H_CreateSwapChainForHwnd},
+                          {7, (void*)H_EnumAdapters}, {12, (void*)H_EnumAdapters1}, {26, (void*)H_EnumAdapterByLuid},
+                          {29, (void*)H_EnumAdapterByGpuPreference}},
+                     "DXGI factory");
+            else
+                Hook(fx, {{kCreateSwapChain, (void*)H_CreateSwapChain}, {kCreateSwapChainForHwnd, (void*)H_CreateSwapChainForHwnd},
+                          {7, (void*)H_EnumAdapters}, {12, (void*)H_EnumAdapters1}},
+                     "DXGI factory");
+            fx->Release();
+        }
+        if (f6) f6->Release();
+        if (fx) return;
+    }
     IDXGIFactory2* f2 = nullptr;
     if (SUCCEEDED(f->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&f2))) && f2) {
         Hook(f2, {{kCreateSwapChain, (void*)H_CreateSwapChain}, {kCreateSwapChainForHwnd, (void*)H_CreateSwapChainForHwnd}},
@@ -1783,7 +1882,7 @@ void OnDevice(ID3D11Device* dev) {
         IDXGIAdapter* ad = nullptr;
         DXGI_ADAPTER_DESC ds = {};
         if (SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dx))) &&
-            SUCCEEDED(dx->GetAdapter(&ad)) && SUCCEEDED(ad->GetDesc(&ds)))
+            SUCCEEDED(dx->GetAdapter(&ad)) && (HookAdapter(ad), true) && SUCCEEDED(ad->GetDesc(&ds)))
             Log("adapter: %ls, vendor %04x device %04x, video memory %llu MB, system %llu MB, shared %llu MB", ds.Description,
                 ds.VendorId, ds.DeviceId, static_cast<unsigned long long>(ds.DedicatedVideoMemory >> 20),
                 static_cast<unsigned long long>(ds.DedicatedSystemMemory >> 20),

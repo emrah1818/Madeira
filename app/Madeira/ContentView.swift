@@ -1911,23 +1911,7 @@ struct ContentView: View {
                 if library.enabled && library.current == nil { MetalHostView.shared.isHidden = true }
                 autoEnableJIT(reason: "foreground")
             }
-            .onAppear {
-                jit_install_trap_handler()
-                entitlements = EntitlementStatus.check()
-                logEntitlementStatus()
-                logStore.log("[build] \(BuildStamp.text)")
-                if let id = GetHelp.playerID { logStore.log("[player-id] \(id)") }
-                DeviceDiagnostics.logStartup()
-                DockOffline.begin()
-                FrontendChoice.logStartup()
-                DeviceLoadDiagnostics.start()
-                // Madeira Dock: an unconsumed sign-in transfer from an earlier run goes.
-                if wine_process_is_running() == 0 { MadeiraDock.cleanup() }
-                // madeira-bcd: the Dock's Reset sets the VC++ markers back to a new prefix's
-                // values, read from the bundled prefix template (DockReset.swift).
-                DockReset.baselineProvider = { DockReset.templateRegistry { madeira_extract_prefix_tgz($0, $1) } }
-                autoEnableJIT(reason: "launch")
-            }
+            .onAppear { startupOnAppear() }
             .onReceive(NotificationCenter.default.publisher(for: SteamSignIn.didChange)) { _ in
                 if !SteamSignIn.isSignedIn { MadeiraDock.cleanup() }
             }
@@ -2247,6 +2231,26 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(granted ? Color.green.opacity(0.1) : Color.orange.opacity(0.1))
         )
+    }
+
+    /// port-221: the start-up work of the root view's onAppear, kept out of `body`
+    /// so the Swift type checker does not time out on the view chain (Xcode 27.1).
+    private func startupOnAppear() {
+        jit_install_trap_handler()
+        entitlements = EntitlementStatus.check()
+        logEntitlementStatus()
+        logStore.log("[build] \(BuildStamp.text)")
+        if let id = GetHelp.playerID { logStore.log("[player-id] \(id)") }
+        DeviceDiagnostics.logStartup()
+        DockOffline.begin()
+        FrontendChoice.logStartup()
+        DeviceLoadDiagnostics.start()
+        // Madeira Dock: an unconsumed sign-in transfer from an earlier run goes.
+        if wine_process_is_running() == 0 { MadeiraDock.cleanup() }
+        // madeira-bcd: the Dock's Reset sets the VC++ markers back to a new prefix's
+        // values, read from the bundled prefix template (DockReset.swift).
+        DockReset.baselineProvider = { DockReset.templateRegistry { madeira_extract_prefix_tgz($0, $1) } }
+        autoEnableJIT(reason: "launch")
     }
 
     private func logEntitlementStatus() {

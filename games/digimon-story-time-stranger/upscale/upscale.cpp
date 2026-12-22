@@ -37,7 +37,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.9"
+#define DU_VERSION "0.2.0"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -96,11 +96,11 @@ thread_local bool t_busy = false;
 
 // How often each hook ran (logged by the heartbeat thread).
 enum { C_CreatePs, C_CreateVs, C_CreateSampler, C_CreateDeferred, C_SwapChain, C_Present, C_ImmDraw, C_DefDraw,
-       C_Viewports, C_Exec, C_Finish, C_Taa, C_TaaBindImm, C_TaaBindDef, C_CreateCs, C_CsSet, C_TaaCsSet, C_Dispatch, C_Count };
+       C_Viewports, C_Exec, C_Finish, C_Taa, C_TaaBindImm, C_TaaBindDef, C_CreateCs, C_CsSet, C_TaaCsSet, C_Dispatch, C_TaaPassRun, C_TaaPassOn, C_JitterPassRun, C_Count };
 const char* const kCounterNames[C_Count] = {"CreatePixelShader", "CreateVertexShader", "CreateSamplerState",
     "CreateDeferredContext", "swap chains", "Present", "draws (main)", "draws (deferred)", "RSSetViewports",
     "ExecuteCommandList", "FinishCommandList", "TAA passes", "TAA shader set (main)", "TAA shader set (deferred)", "CreateComputeShader", "CSSetShader",
-    "TAA-like compute shader set", "Dispatch"};
+    "TAA-like compute shader set", "Dispatch", "game TAA pass called", "game TAA pass enabled", "game jitter pass called"};
 std::atomic<uint64_t> g_count[C_Count];
 inline void Count(int c) { g_count[c].fetch_add(1, std::memory_order_relaxed); }  // this DLL's own D3D11 calls: the hooks pass them through
 
@@ -591,6 +591,56 @@ const uint8_t* Rel32(const uint8_t* at, int dispOffset, int insnEnd) {
     int32_t disp;
     memcpy(&disp, at + dispOffset, 4);
     return at + insnEnd + disp;
+}
+
+// ---- the game's own TAA pass (exe code) ---------------------------------------------------------
+// TemporalAntiAliasEffectPass and BeginTemporalAAJitterEffectPass: their vtables in .rdata and the
+// method that runs each pass (this exe: RVAs 0x1793138 -> 0x45b6f0, 0x1791030 -> 0x45a340).
+typedef uint64_t (*PassRunFn)(void*, void*, void*, void*);
+PassRunFn g_taaRun = nullptr, g_jitterRun = nullptr;
+std::atomic<int> g_taaRunLogs{0};
+
+uint64_t TaaPassRun(void* self, void* ctx, void* a3, void* a4) {
+    Count(C_TaaPassRun);
+    // The pass first asks its parameters object (ctx+0x60), virtual +0x30, whether to run.
+    bool on = false;
+    void* params = ctx ? *reinterpret_cast<void**>(static_cast<uint8_t*>(ctx) + 0x60) : nullptr;
+    if (params) {
+        auto fn = (*reinterpret_cast<bool (***)(void*)>(params))[6];
+        on = fn(params);
+    }
+    if (on) Count(C_TaaPassOn);
+    if (g_taaRunLogs++ < 4)
+        Log("game TAA pass called: parameters %p say %s", params, on ? "run" : "SKIP");
+    return g_taaRun(self, ctx, a3, a4);
+}
+uint64_t JitterPassRun(void* self, void* ctx, void* a3, void* a4) {
+    Count(C_JitterPassRun);
+    return g_jitterRun(self, ctx, a3, a4);
+}
+
+void HookPassSlot(uint8_t* base, uint32_t slotRva, uint32_t fnRva, void* mine, PassRunFn* orig, const char* what) {
+    void** slot = reinterpret_cast<void**>(base + slotRva);
+    if (*slot != base + fnRva) {
+        Log("%s: not this exe build (slot holds exe+0x%llx), left alone", what,
+            static_cast<unsigned long long>(static_cast<uint8_t*>(*slot) - base));
+        return;
+    }
+    *orig = reinterpret_cast<PassRunFn>(*slot);
+    DWORD old;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) {
+        Log("%s: VirtualProtect failed (%lu)", what, GetLastError());
+        return;
+    }
+    *slot = mine;
+    VirtualProtect(slot, sizeof(void*), old, &old);
+    Log("%s: watched (%s)", what, *slot == mine ? "ok" : "write lost");
+}
+
+void HookGamePasses() {
+    auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    HookPassSlot(base, 0x1793138, 0x45b6f0, (void*)TaaPassRun, &g_taaRun, "game TAA pass");
+    HookPassSlot(base, 0x1791030, 0x45a340, (void*)JitterPassRun, &g_jitterRun, "game jitter pass");
 }
 
 void FindRenderScale() {
@@ -2019,6 +2069,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     IniChanged();
     LoadSettings();
     FindRenderScale();
+    HookGamePasses();
     const int n = PatchImports(GetModuleHandleW(nullptr));
     Log("%d import(s) hooked in the exe%s", n, n ? "" : " -- the game's device can't be found, nothing will change");
     if (HANDLE h = CreateThread(nullptr, 0, Heartbeat, nullptr, 0, nullptr)) CloseHandle(h);

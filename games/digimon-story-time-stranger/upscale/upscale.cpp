@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.3"
+#define DU_VERSION "0.1.4"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -383,6 +383,67 @@ std::vector<Decl> ParseDecls(const uint8_t* p, size_t n) {
     return out;
 }
 
+// The TAA's constants as motion.hlsl reads them (byte offsets in cb0).
+struct NeededVar {
+    const char* name;
+    uint32_t offset;
+};
+const NeededVar kTaaVars[] = {{"wCameraPosition", 16}, {"wCameraRightVector", 32}, {"wCameraUpVector", 48},
+                              {"wCameraFrontVector", 64}, {"ColorTextureSize", 96}, {"TemporalAAParams", 112},
+                              {"CorrectHistoryViewParams", 224}, {"PrevViewProj", 240}};
+std::unordered_set<uint32_t> g_taaIds = {0x40e6b08fu};
+int g_taaVariantsLogged = 0;
+
+// Reads RDEF: the constant buffers' variables and the bound resources. True when cb0 holds the
+// TAA's variables at the offsets motion.hlsl expects; `summary` lists what was found.
+bool TaaLayout(const uint8_t* p, size_t n, std::string& summary) {
+    auto u32 = [&](size_t off) -> uint32_t {
+        uint32_t v = 0;
+        if (off + 4 <= n) memcpy(&v, p + off, 4);
+        return v;
+    };
+    auto str = [&](size_t off) -> std::string {
+        std::string r;
+        while (off < n && p[off] && r.size() < 64) r += static_cast<char>(p[off++]);
+        return r;
+    };
+    if (n < 32 || memcmp(p, "DXBC", 4) != 0) return false;
+    const uint32_t parts = u32(28);
+    for (uint32_t i = 0; i < parts; ++i) {
+        const size_t part = u32(32 + i * 4);
+        if (part + 8 > n || memcmp(p + part, "RDEF", 4) != 0) continue;
+        const size_t d = part + 8;
+        const uint32_t cbCount = u32(d), cbOff = u32(d + 4), bindCount = u32(d + 8), bindOff = u32(d + 12);
+        const bool sm5 = memcmp(p + std::min(n - 4, d + 28), "RD11", 4) == 0;
+        const uint32_t varStride = sm5 ? 40 : 24, bindStride = sm5 ? 32 : 32;
+        int matched = 0;
+        for (uint32_t b = 0; b < bindCount && b < 32; ++b) {
+            const size_t at = d + bindOff + b * bindStride;
+            const uint32_t type = u32(at + 4), point = u32(at + 20);
+            const char cls = type == 0 ? 'b' : type == 3 ? 's' : (type == 4 || type >= 6) && type != 7 ? 'u' : 't';
+            summary += (b ? " " : "binds: ") + str(d + u32(at)) + "=" + cls + std::to_string(point);
+        }
+        for (uint32_t c = 0; c < cbCount && c < 8; ++c) {
+            const size_t cb = d + cbOff + c * 24;
+            const uint32_t varCount = u32(cb + 4), varOff = u32(cb + 8);
+            summary += " | cb " + str(d + u32(cb)) + " (" + std::to_string(u32(cb + 12)) + " bytes):";
+            for (uint32_t v = 0; v < varCount && v < 48; ++v) {
+                const size_t at = d + varOff + v * varStride;
+                const std::string name = str(d + u32(at));
+                const uint32_t off = u32(at + 4);
+                summary += " " + name + "@" + std::to_string(off);
+                if (c == 0)
+                    for (const NeededVar& nv : kTaaVars)
+                        if (name == nv.name && off == nv.offset) ++matched;
+            }
+        }
+        return matched == static_cast<int>(sizeof(kTaaVars) / sizeof(kTaaVars[0]));
+    }
+    return false;
+}
+
+bool IsTaa(uint32_t id);
+
 void RecordShader(void* shader, const void* code, size_t size, bool vertex) {
     if (!shader || !code || !size) return;
     const uint32_t id = Fnv(code, size);
@@ -394,6 +455,20 @@ void RecordShader(void* shader, const void* code, size_t size, bool vertex) {
     }
     if (id == 0x40e6b08fu || id == 0x5921bc7eu || id == 0xf2011a7bu)
         Log("game shader %08x created (%s)", id, id == 0x40e6b08fu ? "TAA" : id == 0x5921bc7eu ? "stretch" : "tonemap");
+    if (!vertex && size > 16) {
+        const std::string text(static_cast<const char*>(code), size);
+        if (text.find("TemporalAAParams") != std::string::npos) {
+            std::string summary;
+            const bool ok = TaaLayout(static_cast<const uint8_t*>(code), size, summary);
+            {
+                std::lock_guard<std::mutex> lock(g_shaderMutex);
+                if (ok) g_taaIds.insert(id);
+            }
+            if (g_taaVariantsLogged++ < 24)
+                Log("TAA-like shader ps%08x (%zu bytes): %s -- %s", id, size,
+                    ok ? "constants match, used as the TAA" : "constants DIFFER, not used", summary.c_str());
+        }
+    }
     std::lock_guard<std::mutex> lock(g_shaderMutex);
     g_shaderIds[shader] = id;
     g_decls[id] = std::move(decls);
@@ -405,6 +480,11 @@ uint32_t ShaderId(void* shader) {
     std::lock_guard<std::mutex> lock(g_shaderMutex);
     auto it = g_shaderIds.find(shader);
     return it == g_shaderIds.end() ? 0 : it->second;
+}
+
+bool IsTaa(uint32_t id) {
+    std::lock_guard<std::mutex> lock(g_shaderMutex);
+    return g_taaIds.count(id) != 0;
 }
 
 bool IsWorldVs(uint32_t id) {
@@ -1006,7 +1086,7 @@ void STDMETHODCALLTYPE H_PSSetShaderResources(ID3D11DeviceContext* c, UINT start
 void STDMETHODCALLTYPE H_PSSetShader(ID3D11DeviceContext* c, ID3D11PixelShader* s, ID3D11ClassInstance* const* ci, UINT n) {
     if (!t_busy) {
         const uint32_t id = ShaderId(s);
-        if (id == 0x40e6b08fu) Count(IsImm(c) ? C_TaaBindImm : C_TaaBindDef);
+        if (id && IsTaa(id)) Count(IsImm(c) ? C_TaaBindImm : C_TaaBindDef);
         if (IsImm(c)) g_state.ps = id;
     }
     Orig<SetPsFn>(c, kPSSetShader)(c, s, ci, n);
@@ -1240,7 +1320,7 @@ bool OnFullscreen(ID3D11DeviceContext* c, bool indexed, UINT count, UINT start, 
             Log("full-screen pass on the main context: ps%08x, %u %s, viewport %gx%g at %g,%g", ps.ps, count,
                 indexed ? "indices" : "vertices", ps.vp.Width, ps.vp.Height, ps.vp.TopLeftX, ps.vp.TopLeftY);
     }
-    if (ps.ps == kTaaPs) {
+    if (ps.ps && IsTaa(ps.ps)) {
         if (!g_presentLive) OnPresent();  // the frame starts here when Present can't be seen
         return OnTaa(c, ps);
     }

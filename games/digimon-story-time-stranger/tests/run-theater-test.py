@@ -9,7 +9,7 @@ mbe.write(W+'/item.mbe',[L('item','000_item_parameter')])
 rd=lambda p:open(p,'rb').read()
 F=[('data\\shop.mbe',rd(W+'/patch/data/shop.mbe')),('data\\develop.mbe',rd(W+'/patch/data/develop.mbe'))]
 subprocess.check_call(['gcc','-O2','-w','-o',W+'/ht',here+'/shopmod-hooktest.c'])
-o=mbe.read(W+'/patch/data/shop.mbe'); items={r[0] for r in mbe.read(W+'/item.mbe')['item_parameter']}
+o=mbe.read(W+'/patch/data/shop.mbe'); price={r[0]:int(r[9]) for r in mbe.read(W+'/item.mbe')['item_parameter']}; items=set(price)
 for tag,extra,app in (('item in patch',1,0),('item in app_0',0,1),('built-in list',0,0)):
     mvgl.write(W+'/patch.dx11.mvgl',F+([('data\\item.mbe',rd(W+'/item.mbe'))] if extra else []))
     if app: mvgl.write(W+'/app_0.dx11.mvgl',[('data\\item.mbe',rd(W+'/item.mbe'))])
@@ -19,11 +19,11 @@ for tag,extra,app in (('item in patch',1,0),('item in app_0',0,1),('built-in lis
     assert n['shop_parameter']==o['shop_parameter']
     th=lambda r:91<=int(r[1])<=96
     for x,y in zip(a,b):
-        if th(x): assert x[:6]==y[:6] and y[6]=='1' and y[7]==x[7] and y[8]==''
+        if th(x): assert x[:8]==y[:8] and y[8]==''
         elif x[1]=='1000': assert x[:8]==y[:8] and y[8]==''
         else: assert x==y
     for g in range(91,97):
         s=[r[3] for r in b if r[1]==str(g)]; assert set(s)==items and len(s)==len(items),(g,len(s),len(items))
-        assert all(r[5:9]==['-1','1','-1',''] for r in b if r[1]==str(g))
+        assert all(r[5]=='-1' and r[7]=='-1' and r[8]=='' and (r[6]=='-1' if price[r[3]]>0 else int(r[6])>=500) for r in b if r[1]==str(g))
     assert len({r[0] for r in b})==len(b)
     print('OK',len(a),'->',len(b),'rows;',len(items),'items in each theater shop')

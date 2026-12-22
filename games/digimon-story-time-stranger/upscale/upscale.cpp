@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.4"
+#define DU_VERSION "0.1.5"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -95,10 +95,11 @@ thread_local bool t_busy = false;
 
 // How often each hook ran (logged by the heartbeat thread).
 enum { C_CreatePs, C_CreateVs, C_CreateSampler, C_CreateDeferred, C_SwapChain, C_Present, C_ImmDraw, C_DefDraw,
-       C_Viewports, C_Exec, C_Finish, C_Taa, C_TaaBindImm, C_TaaBindDef, C_Count };
+       C_Viewports, C_Exec, C_Finish, C_Taa, C_TaaBindImm, C_TaaBindDef, C_CreateCs, C_CsSet, C_TaaCsSet, C_Dispatch, C_Count };
 const char* const kCounterNames[C_Count] = {"CreatePixelShader", "CreateVertexShader", "CreateSamplerState",
     "CreateDeferredContext", "swap chains", "Present", "draws (main)", "draws (deferred)", "RSSetViewports",
-    "ExecuteCommandList", "FinishCommandList", "TAA passes", "TAA shader set (main)", "TAA shader set (deferred)"};
+    "ExecuteCommandList", "FinishCommandList", "TAA passes", "TAA shader set (main)", "TAA shader set (deferred)", "CreateComputeShader", "CSSetShader",
+    "TAA-like compute shader set", "Dispatch"};
 std::atomic<uint64_t> g_count[C_Count];
 inline void Count(int c) { g_count[c].fetch_add(1, std::memory_order_relaxed); }  // this DLL's own D3D11 calls: the hooks pass them through
 
@@ -433,8 +434,11 @@ bool TaaLayout(const uint8_t* p, size_t n, std::string& summary) {
                 const uint32_t off = u32(at + 4);
                 summary += " " + name + "@" + std::to_string(off);
                 if (c == 0)
-                    for (const NeededVar& nv : kTaaVars)
-                        if (name == nv.name && off == nv.offset) ++matched;
+                    for (const NeededVar& nv : kTaaVars) {
+                        const std::string want = nv.name;
+                        // This build names them TemporalAAParams0..6 and TemporalAAPrevViewProj.
+                        if (off == nv.offset && (name == want || name == want + "0" || name == "TemporalAA" + want)) ++matched;
+                    }
             }
         }
         return matched == static_cast<int>(sizeof(kTaaVars) / sizeof(kTaaVars[0]));
@@ -443,6 +447,22 @@ bool TaaLayout(const uint8_t* p, size_t n, std::string& summary) {
 }
 
 bool IsTaa(uint32_t id);
+std::unordered_map<uint32_t, std::string> g_binds;  // pixel shader -> its resource names (RDEF)
+std::unordered_set<void*> g_taaLikeCs;
+int g_csLogged = 0;
+
+void RecordComputeShader(void* shader, const void* code, size_t size) {
+    if (!shader || !code || size < 16) return;
+    const std::string text(static_cast<const char*>(code), size);
+    if (text.find("TemporalAA") == std::string::npos && text.find("History") == std::string::npos) return;
+    std::string summary;
+    TaaLayout(static_cast<const uint8_t*>(code), size, summary);
+    {
+        std::lock_guard<std::mutex> lock(g_shaderMutex);
+        g_taaLikeCs.insert(shader);
+    }
+    if (g_csLogged++ < 16) Log("TAA-like COMPUTE shader cs%08x (%zu bytes): %s", Fnv(code, size), size, summary.c_str());
+}
 
 void RecordShader(void* shader, const void* code, size_t size, bool vertex) {
     if (!shader || !code || !size) return;
@@ -457,6 +477,13 @@ void RecordShader(void* shader, const void* code, size_t size, bool vertex) {
         Log("game shader %08x created (%s)", id, id == 0x40e6b08fu ? "TAA" : id == 0x5921bc7eu ? "stretch" : "tonemap");
     if (!vertex && size > 16) {
         const std::string text(static_cast<const char*>(code), size);
+        {
+            std::string summary;
+            TaaLayout(static_cast<const uint8_t*>(code), size, summary);
+            const size_t bar = summary.find(" | ");
+            std::lock_guard<std::mutex> lock(g_shaderMutex);
+            g_binds[id] = summary.substr(0, std::min<size_t>(bar, 400));
+        }
         if (text.find("TemporalAAParams") != std::string::npos) {
             std::string summary;
             const bool ok = TaaLayout(static_cast<const uint8_t*>(code), size, summary);
@@ -1317,8 +1344,16 @@ bool OnFullscreen(ID3D11DeviceContext* c, bool indexed, UINT count, UINT start, 
     {
         static std::unordered_set<uint32_t> seen;
         if (seen.size() < 48 && seen.insert(ps.ps).second)
-            Log("full-screen pass on the main context: ps%08x, %u %s, viewport %gx%g at %g,%g", ps.ps, count,
-                indexed ? "indices" : "vertices", ps.vp.Width, ps.vp.Height, ps.vp.TopLeftX, ps.vp.TopLeftY);
+        {
+            std::string binds;
+            {
+                std::lock_guard<std::mutex> lock(g_shaderMutex);
+                auto it = g_binds.find(ps.ps);
+                if (it != g_binds.end()) binds = it->second;
+            }
+            Log("full-screen pass on the main context: ps%08x, %u %s, viewport %gx%g at %g,%g; %s", ps.ps, count,
+                indexed ? "indices" : "vertices", ps.vp.Width, ps.vp.Height, ps.vp.TopLeftX, ps.vp.TopLeftY, binds.c_str());
+        }
     }
     if (ps.ps && IsTaa(ps.ps)) {
         if (!g_presentLive) OnPresent();  // the frame starts here when Present can't be seen
@@ -1345,6 +1380,27 @@ void STDMETHODCALLTYPE H_DrawIndexed(ID3D11DeviceContext* c, UINT n, UINT start,
         if (n <= 6 && OnFullscreen(c, true, n, start, base)) return;
     }
     Orig<DrawIndexedFn>(c, kDrawIndexed)(c, n, start, base);
+}
+
+typedef void(STDMETHODCALLTYPE* SetCsFn)(ID3D11DeviceContext*, ID3D11ComputeShader*, ID3D11ClassInstance* const*, UINT);
+typedef void(STDMETHODCALLTYPE* DispatchFn)(ID3D11DeviceContext*, UINT, UINT, UINT);
+
+void STDMETHODCALLTYPE H_CSSetShader(ID3D11DeviceContext* c, ID3D11ComputeShader* s, ID3D11ClassInstance* const* ci, UINT n) {
+    if (!t_busy && s) {
+        Count(C_CsSet);
+        bool taa;
+        {
+            std::lock_guard<std::mutex> lock(g_shaderMutex);
+            taa = g_taaLikeCs.count(s) != 0;
+        }
+        if (taa) Count(C_TaaCsSet);
+    }
+    Orig<SetCsFn>(c, 69)(c, s, ci, n);
+}
+
+void STDMETHODCALLTYPE H_Dispatch(ID3D11DeviceContext* c, UINT x, UINT y, UINT z) {
+    if (!t_busy) Count(C_Dispatch);
+    Orig<DispatchFn>(c, 41)(c, x, y, z);
 }
 
 void STDMETHODCALLTYPE H_DrawInstanced(ID3D11DeviceContext* c, UINT n, UINT inst, UINT start, UINT startInst) {
@@ -1376,7 +1432,9 @@ void HookContext(ID3D11DeviceContext* c, const char* what) {
           {kExecuteCommandList, (void*)H_ExecuteCommandList},
           {kClearState, (void*)H_ClearState},
           {kFinishCommandList, (void*)H_FinishCommandList},
-          {kPSSetConstantBuffers1, (void*)H_PSSetConstantBuffers1}},
+          {kPSSetConstantBuffers1, (void*)H_PSSetConstantBuffers1},
+          {69, (void*)H_CSSetShader},
+          {41, (void*)H_Dispatch}},
          what);
 }
 
@@ -1400,6 +1458,17 @@ HRESULT STDMETHODCALLTYPE H_CreateVertexShader(ID3D11Device* d, const void* code
     Count(C_CreateVs);
     const HRESULT hr = Orig<CreateVsFn>(d, kCreateVertexShader)(d, code, size, l, out);
     if (SUCCEEDED(hr) && out && *out && !t_busy) RecordShader(*out, code, size, true);
+    return hr;
+}
+
+typedef HRESULT(STDMETHODCALLTYPE* CreateCsFn)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11ComputeShader**);
+HRESULT STDMETHODCALLTYPE H_CreateComputeShader(ID3D11Device* d, const void* code, SIZE_T size, ID3D11ClassLinkage* l,
+                                                ID3D11ComputeShader** out) {
+    const HRESULT hr = Orig<CreateCsFn>(d, 18)(d, code, size, l, out);
+    if (!t_busy) {
+        Count(C_CreateCs);
+        if (SUCCEEDED(hr) && out && *out) RecordComputeShader(*out, code, size);
+    }
     return hr;
 }
 
@@ -1612,7 +1681,8 @@ void OnDevice(ID3D11Device* dev) {
           {kCreatePixelShader, (void*)H_CreatePixelShader},
           {kCreateSamplerState, (void*)H_CreateSamplerState},
           {kCreateDeferredContext, (void*)H_CreateDeferredContext},
-          {kCreateDeferredContext1, (void*)H_CreateDeferredContext1}},
+          {kCreateDeferredContext1, (void*)H_CreateDeferredContext1},
+          {18, (void*)H_CreateComputeShader}},
          "D3D11 device");
     ID3D11DeviceContext* imm = nullptr;
     dev->GetImmediateContext(&imm);

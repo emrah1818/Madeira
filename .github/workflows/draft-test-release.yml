@@ -13,7 +13,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: '50893972695'
+  RUN_ID: '51066443604'
   TAG: '0.2.221-port-test'
 
 jobs:
@@ -45,11 +45,12 @@ jobs:
           f=$(find ipa -name '*.ipa' | head -1); test -n "$f"
           cp "$f" Madeira.ipa
           ls -l Madeira.ipa
-          notes="TEST BUILD A (draft, not published). Madeira Nightly 0.2.221 base with the 0.2.209 Upgrade changes (16 Wine 12.0-rc2 fixes, WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor, real memory limit in the FPS overlay) plus: double-start guard, start recovery with last working settings, Steam start watchdog, cloud recheck before missing-file decisions, 5 restorable save snapshots, diagnostics in Settings > Advanced. Build $RUN_ID of $SHA (branch port-221). Bundle ID unchanged. Install with siboot (Custom .ipa)."
+          notes="TEST BUILD C (draft, not published). Includes everything from Build A. Madeira Nightly 0.2.221 base with the 0.2.209 Upgrade changes (16 Wine 12.0-rc2 fixes, WireGuard JIT, Auto-JIT, totalphys/avail-phys-floor, real memory limit in the FPS overlay) plus: double-start guard, start recovery with last working settings, Steam start watchdog, cloud recheck before missing-file decisions, 5 restorable save snapshots, diagnostics in Settings > Advanced. New in Build C: DLSS to MetalFX Temporal bridge (opt-in per game), pyramid motion search for frame generation (opt-in), optional N2 Core ML test in Settings > Advanced, and the Build A Play-guard fix for the install check. Build $RUN_ID of $SHA (branch port-221). Bundle ID unchanged. Install with siboot (Custom .ipa)."
           existing=$(gh api "repos/${{ github.repository }}/releases" -q ".[] | select(.tag_name == \"$TAG\") | .draft")
           if [ -n "$existing" ]; then
             test "$existing" = true || { echo "a published release already uses $TAG" >&2; exit 1; }
             gh release upload "$TAG" Madeira.ipa --clobber -R "${{ github.repository }}"
+            gh release edit "$TAG" --draft --notes "$notes" -R "${{ github.repository }}"
           else
             gh release create "$TAG" Madeira.ipa --draft --target "$SHA" \
               --title "Madeira $TAG (draft)" --notes "$notes" -R "${{ github.repository }}"

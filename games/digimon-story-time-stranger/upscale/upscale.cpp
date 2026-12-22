@@ -37,7 +37,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.2.0"
+#define DU_VERSION "0.2.1"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -132,7 +132,8 @@ struct Settings {
     bool biasMask = true;
     bool textureDetail = true;
     bool padToggle = true;
-    int videoMemoryMB = 0;  // reported to the game; 0 keeps what DXMT says
+    int videoMemoryMB = 0;
+    bool forceGameTaa = true;  // run the game's TAA pass even when its check says no  // reported to the game; 0 keeps what DXMT says
 } g_cfg;
 
 std::wstring IniPath() { return g_exeDir + L"DigimonUpscale.ini"; }
@@ -163,7 +164,10 @@ void WriteDefaultIni() {
               "PadToggle=1\n"
               "; Video memory (MB) the game is told about; 0 = as DXMT says (1024). Raising it\n"
               "; did not bring the game's TAA back on the iPad.\n"
-              "VideoMemoryMB=0\n",
+              "VideoMemoryMB=0\n"
+              "; On the iPad the game's TAA pass is called every frame but its check says no.\n"
+              "; 1 = run it anyway (this mod needs it), 0 = leave the game's choice.\n"
+              "ForceGameTaa=1\n",
               f);
         fclose(f);
     }
@@ -186,6 +190,7 @@ void LoadSettings() {
     g_cfg.biasMask = IniInt(L"BiasMask", 1) != 0;
     g_cfg.padToggle = IniInt(L"PadToggle", 1) != 0;
     g_cfg.videoMemoryMB = IniInt(L"VideoMemoryMB", 0);
+    g_cfg.forceGameTaa = IniInt(L"ForceGameTaa", 1) != 0;
     if (g_cfg.mode < 0 || g_cfg.mode >= kModeCount) g_cfg.mode = 1;
     if (!(g_cfg.sharpness >= 0.0f && g_cfg.sharpness <= 1.0f)) g_cfg.sharpness = 0.0f;
     Log("settings: %s, mode %s, sharpness %.2f, jitter %d (flip %d/%d), texture detail %d, bias mask %d, pad %d",
@@ -600,6 +605,24 @@ typedef uint64_t (*PassRunFn)(void*, void*, void*, void*);
 PassRunFn g_taaRun = nullptr, g_jitterRun = nullptr;
 std::atomic<int> g_taaRunLogs{0};
 
+bool ReturnTrue(void*) { return true; }
+void* g_fakeVt[2 + 96];  // a copy of the parameters object's vtable with slot 6 answering yes
+void** g_realVt = nullptr;
+
+// Runs `run` with the parameters object's "TAA on?" (slot 6) answering yes, then puts it back.
+uint64_t WithTaaOn(PassRunFn run, void* self, void* ctx, void* a3, void* a4, void* params) {
+    void** real = *static_cast<void***>(params);
+    if (real != g_realVt) {
+        memcpy(g_fakeVt, real - 1, sizeof(void*) * 97);  // with the RTTI locator before slot 0
+        g_fakeVt[1 + 6] = reinterpret_cast<void*>(ReturnTrue);
+        g_realVt = real;
+    }
+    *static_cast<void***>(params) = g_fakeVt + 1;
+    const uint64_t r = run(self, ctx, a3, a4);
+    *static_cast<void***>(params) = real;
+    return r;
+}
+
 uint64_t TaaPassRun(void* self, void* ctx, void* a3, void* a4) {
     Count(C_TaaPassRun);
     // The pass first asks its parameters object (ctx+0x60), virtual +0x30, whether to run.
@@ -610,12 +633,22 @@ uint64_t TaaPassRun(void* self, void* ctx, void* a3, void* a4) {
         on = fn(params);
     }
     if (on) Count(C_TaaPassOn);
-    if (g_taaRunLogs++ < 4)
-        Log("game TAA pass called: parameters %p say %s", params, on ? "run" : "SKIP");
+    if (g_taaRunLogs++ < 4) {
+        const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+        void** vt = params ? *static_cast<void***>(params) : nullptr;
+        Log("game TAA pass called: parameters %p say %s (their vtable exe+0x%llx, check exe+0x%llx, jitter exe+0x%llx)%s",
+            params, on ? "run" : "SKIP", vt ? static_cast<unsigned long long>(reinterpret_cast<const uint8_t*>(vt) - base) : 0ull,
+            vt ? static_cast<unsigned long long>(static_cast<const uint8_t*>(vt[6]) - base) : 0ull,
+            vt ? static_cast<unsigned long long>(static_cast<const uint8_t*>(vt[7]) - base) : 0ull,
+            !on && params && g_cfg.forceGameTaa ? " -- running it anyway (ForceGameTaa=1)" : "");
+    }
+    if (!on && params && g_cfg.forceGameTaa) return WithTaaOn(g_taaRun, self, ctx, a3, a4, params);
     return g_taaRun(self, ctx, a3, a4);
 }
 uint64_t JitterPassRun(void* self, void* ctx, void* a3, void* a4) {
     Count(C_JitterPassRun);
+    void* params = ctx ? *reinterpret_cast<void**>(static_cast<uint8_t*>(ctx) + 0x60) : nullptr;
+    if (params && g_cfg.forceGameTaa) return WithTaaOn(g_jitterRun, self, ctx, a3, a4, params);
     return g_jitterRun(self, ctx, a3, a4);
 }
 

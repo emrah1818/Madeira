@@ -1765,7 +1765,9 @@ struct ContentView: View {
         case unavailable
     }
 
-    var body: some View {
+    /// port-221: `body` is split into three views so Xcode 27.1's type checker
+    /// handles each chain on its own (it timed out on the single chain).
+    private var navigationRoot: some View {
         /* ml658: was NavigationView, which is deprecated and — the reason this
          * matters — defaults to a SPLIT VIEW on iPad. TARGETED_DEVICE_FAMILY is
          * "1,2", so iPad is a shipping target, and the whole UI was being forced
@@ -1798,6 +1800,10 @@ struct ContentView: View {
             // progressive blur (as in the App Store), with no hard edge.
             .toolbarBackground(library.enabled && !Self.systemScrollEdge ? .visible : .automatic, for: .navigationBar)
         }
+    }
+
+    private var withSessionAlerts: some View {
+        navigationRoot
             // A second session cannot start in this process; offer to close Madeira.
             .alert(library.restartEntry != nil && MadeiraConfig.flag("MADEIRA_SWIPE_AWAY") ? "Ready to Start" : "Restart Madeira", isPresented: Binding(get: { library.restartNotice != nil },
                                                             set: { if !$0 { library.restartNotice = nil } })) {
@@ -1851,6 +1857,10 @@ struct ContentView: View {
                     Button("OK", role: .cancel) { library.steamNeeded = nil }
                 }
             } message: { Text(library.steamNeeded?.message ?? "") }
+    }
+
+    private var withStartAlerts: some View {
+        withSessionAlerts
             // CS_DEBUGGED without a debugger (JIT enabled outside Madeira): offer Madeira's own request.
             // port-221 [start-recovery]
             .alert("The last start did not work", isPresented: Binding(get: { recoveryEntry != nil },
@@ -1906,6 +1916,10 @@ struct ContentView: View {
                     Button("Cancel", role: .cancel) { library.cloudNotice = nil; library.cloudRetry = nil }
                 }
             } message: { Text(library.cloudNotice?.message ?? "") }
+    }
+
+    var body: some View {
+        withStartAlerts
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 library.refreshFlag()
                 if library.enabled && library.current == nil { MetalHostView.shared.isHidden = true }

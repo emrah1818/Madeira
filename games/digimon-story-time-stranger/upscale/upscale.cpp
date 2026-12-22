@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.6"
+#define DU_VERSION "0.1.7"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -1519,6 +1519,24 @@ HRESULT STDMETHODCALLTYPE H_CheckFeatureSupport(ID3D11Device* d, D3D11_FEATURE f
     return hr;
 }
 
+typedef HRESULT(STDMETHODCALLTYPE* CreateTex2DFn)(ID3D11Device*, const D3D11_TEXTURE2D_DESC*, const D3D11_SUBRESOURCE_DATA*, ID3D11Texture2D**);
+HRESULT STDMETHODCALLTYPE H_CreateTexture2D(ID3D11Device* d, const D3D11_TEXTURE2D_DESC* desc, const D3D11_SUBRESOURCE_DATA* init,
+                                            ID3D11Texture2D** out) {
+    const HRESULT hr = Orig<CreateTex2DFn>(d, 5)(d, desc, init, out);
+    if (!t_busy && desc) {
+        static std::atomic<int> failed{0}, targets{0};
+        const bool rt = (desc->BindFlags & (D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_UNORDERED_ACCESS)) != 0;
+        if (FAILED(hr) && failed++ < 40)
+            Log("CreateTexture2D FAILED 0x%08lx: %ux%u format %d, bind 0x%x, mips %u, array %u, samples %u",
+                static_cast<unsigned long>(hr), desc->Width, desc->Height, static_cast<int>(desc->Format), desc->BindFlags,
+                desc->MipLevels, desc->ArraySize, desc->SampleDesc.Count);
+        else if (SUCCEEDED(hr) && rt && desc->Width >= 256 && targets++ < 120)
+            Log("render target: %ux%u format %d, bind 0x%x, samples %u", desc->Width, desc->Height,
+                static_cast<int>(desc->Format), desc->BindFlags, desc->SampleDesc.Count);
+    }
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE H_CreateSamplerState(ID3D11Device* d, const D3D11_SAMPLER_DESC* desc, ID3D11SamplerState** out) {
     Count(C_CreateSampler);
     const HRESULT hr = Orig<CreateSamplerFn>(d, kCreateSamplerState)(d, desc, out);
@@ -1599,7 +1617,7 @@ void PollPad() {
         g_padLatched = false;
         return;
     }
-    if (g_padLatched || ++g_padHeld < 6) return;  // held for about 0.3 s
+    if (g_padLatched || ++g_padHeld < 2) return;  // both pressed together for a moment
     g_padLatched = true;
     // Off -> Native AA -> Quality -> Balanced -> Performance -> Ultra Performance -> Off
     if (!g_cfg.enabled) g_cfg.enabled = true, g_cfg.mode = 0;
@@ -1734,6 +1752,7 @@ void OnDevice(ID3D11Device* dev) {
           {kCreateDeferredContext1, (void*)H_CreateDeferredContext1},
           {18, (void*)H_CreateComputeShader},
           {29, (void*)H_CheckFormatSupport},
+          {5, (void*)H_CreateTexture2D},
           {30, (void*)H_CheckMultisampleQualityLevels},
           {33, (void*)H_CheckFeatureSupport}},
          "D3D11 device");
@@ -1759,6 +1778,19 @@ void OnDevice(ID3D11Device* dev) {
         dxgi->Release();
     }
     Log("D3D11 device ready: feature level 0x%x", static_cast<unsigned>(dev->GetFeatureLevel()));
+    {
+        IDXGIDevice* dx = nullptr;
+        IDXGIAdapter* ad = nullptr;
+        DXGI_ADAPTER_DESC ds = {};
+        if (SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dx))) &&
+            SUCCEEDED(dx->GetAdapter(&ad)) && SUCCEEDED(ad->GetDesc(&ds)))
+            Log("adapter: %ls, vendor %04x device %04x, video memory %llu MB, system %llu MB, shared %llu MB", ds.Description,
+                ds.VendorId, ds.DeviceId, static_cast<unsigned long long>(ds.DedicatedVideoMemory >> 20),
+                static_cast<unsigned long long>(ds.DedicatedSystemMemory >> 20),
+                static_cast<unsigned long long>(ds.SharedSystemMemory >> 20));
+        if (ad) ad->Release();
+        if (dx) dx->Release();
+    }
 }
 
 // ---------------------------------------------------------------- the exe's imports

@@ -37,7 +37,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.2.1"
+#define DU_VERSION "0.2.2"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -623,8 +623,41 @@ uint64_t WithTaaOn(PassRunFn run, void* self, void* ctx, void* a3, void* a4, voi
     return r;
 }
 
+// The check (exe+0x427720) is: TAA on = !(A && B) && T, three of the parameters object's values,
+// read by hash through exe+0x41eb30 (a map at +0x90; a missing key gives a shared default at
+// exe+0x1f66648). Each value object holds its flag in the byte at +0x10.
+constexpr uint64_t kParamTaa = 0x7bf593ca6ad69f00ull, kParamOffA = 0x5d74bd824b25c698ull,
+                   kParamOffB = 0xc7dde9027fc289c5ull;
+typedef void** (*ParamLookupFn)(void*, uint64_t);
+
+uint8_t* ParamFlag(void* params, uint64_t hash) {
+    auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    void** slot = reinterpret_cast<ParamLookupFn>(base + 0x41eb30)(params, hash);
+    if (!slot || reinterpret_cast<uint8_t*>(slot) == base + 0x1f66648 || !*slot) return nullptr;
+    return static_cast<uint8_t*>(*slot) + 0x10;
+}
+
+// Turns the game's own TAA on (so its camera jitter and everything else follow), and logs it.
+void FixTaaParams(void* params) {
+    if (!params || !g_cfg.forceGameTaa) return;
+    uint8_t* t = ParamFlag(params, kParamTaa);
+    uint8_t* a = ParamFlag(params, kParamOffA);
+    uint8_t* b = ParamFlag(params, kParamOffB);
+    static int logs = 0;
+    const int tv = t ? *t : -1, av = a ? *a : -1, bv = b ? *b : -1;
+    const bool fixT = t && !*t, fixB = a && *a && b && *b;
+    if ((fixT || fixB || logs == 0) && logs < 6) {
+        ++logs;
+        Log("game TAA values: TAA %d, off-switch A %d, B %d%s%s", tv, av, bv, fixT ? " -- TAA set to 1" : "",
+            fixB ? " -- B set to 0" : "");
+    }
+    if (fixT) *t = 1;
+    if (fixB) *b = 0;
+}
+
 uint64_t TaaPassRun(void* self, void* ctx, void* a3, void* a4) {
     Count(C_TaaPassRun);
+    if (ctx) FixTaaParams(*reinterpret_cast<void**>(static_cast<uint8_t*>(ctx) + 0x60));
     // The pass first asks its parameters object (ctx+0x60), virtual +0x30, whether to run.
     bool on = false;
     void* params = ctx ? *reinterpret_cast<void**>(static_cast<uint8_t*>(ctx) + 0x60) : nullptr;
@@ -648,6 +681,7 @@ uint64_t TaaPassRun(void* self, void* ctx, void* a3, void* a4) {
 uint64_t JitterPassRun(void* self, void* ctx, void* a3, void* a4) {
     Count(C_JitterPassRun);
     void* params = ctx ? *reinterpret_cast<void**>(static_cast<uint8_t*>(ctx) + 0x60) : nullptr;
+    FixTaaParams(params);
     if (params && g_cfg.forceGameTaa) return WithTaaOn(g_jitterRun, self, ctx, a3, a4, params);
     return g_jitterRun(self, ctx, a3, a4);
 }

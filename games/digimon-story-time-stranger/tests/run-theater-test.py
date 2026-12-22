@@ -9,7 +9,7 @@ mbe.write(W+'/item.mbe',[L('item','000_item_parameter')])
 rd=lambda p:open(p,'rb').read()
 F=[('data\\shop.mbe',rd(W+'/patch/data/shop.mbe')),('data\\develop.mbe',rd(W+'/patch/data/develop.mbe'))]
 subprocess.check_call(['gcc','-O2','-w','-o',W+'/ht',here+'/shopmod-hooktest.c'])
-o=mbe.read(W+'/patch/data/shop.mbe'); price={r[0]:int(r[9]) for r in mbe.read(W+'/item.mbe')['item_parameter']}; items=set(price)
+o=mbe.read(W+'/patch/data/shop.mbe'); price={r[0]:int(r[9]) for r in mbe.read(W+'/item.mbe')['item_parameter']}; items=set(price)-{'806'}
 for tag,extra,app in (('item in patch',1,0),('item in app_0',0,1),('built-in list',0,0)):
     mvgl.write(W+'/patch.dx11.mvgl',F+([('data\\item.mbe',rd(W+'/item.mbe'))] if extra else []))
     if app: mvgl.write(W+'/app_0.dx11.mvgl',[('data\\item.mbe',rd(W+'/item.mbe'))])

@@ -36,7 +36,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.5"
+#define DU_VERSION "0.1.6"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -1114,6 +1114,19 @@ void STDMETHODCALLTYPE H_PSSetShader(ID3D11DeviceContext* c, ID3D11PixelShader* 
     if (!t_busy) {
         const uint32_t id = ShaderId(s);
         if (id && IsTaa(id)) Count(IsImm(c) ? C_TaaBindImm : C_TaaBindDef);
+        if (id) {
+            std::string binds;
+            bool fresh = false;
+            {
+                std::lock_guard<std::mutex> lock(g_shaderMutex);
+                static std::unordered_set<uint32_t> logged;
+                auto it = g_binds.find(id);
+                if (it != g_binds.end() && it->second.find("History") != std::string::npos && logged.size() < 32 &&
+                    logged.insert(id).second)
+                    fresh = true, binds = it->second;
+            }
+            if (fresh) Log("pixel shader with a history input set on the %s context: ps%08x; %s", IsImm(c) ? "main" : "deferred", id, binds.c_str());
+        }
         if (IsImm(c)) g_state.ps = id;
     }
     Orig<SetPsFn>(c, kPSSetShader)(c, s, ci, n);
@@ -1472,6 +1485,40 @@ HRESULT STDMETHODCALLTYPE H_CreateComputeShader(ID3D11Device* d, const void* cod
     return hr;
 }
 
+typedef HRESULT(STDMETHODCALLTYPE* CheckFormatFn)(ID3D11Device*, DXGI_FORMAT, UINT*);
+typedef HRESULT(STDMETHODCALLTYPE* CheckMsFn)(ID3D11Device*, DXGI_FORMAT, UINT, UINT*);
+typedef HRESULT(STDMETHODCALLTYPE* CheckFeatureFn)(ID3D11Device*, D3D11_FEATURE, void*, UINT);
+std::mutex g_checkMutex;
+std::unordered_set<uint64_t> g_checksLogged;
+bool FirstCheck(uint64_t key) {
+    std::lock_guard<std::mutex> lock(g_checkMutex);
+    return g_checksLogged.size() < 160 && g_checksLogged.insert(key).second;
+}
+HRESULT STDMETHODCALLTYPE H_CheckFormatSupport(ID3D11Device* d, DXGI_FORMAT f, UINT* out) {
+    const HRESULT hr = Orig<CheckFormatFn>(d, 29)(d, f, out);
+    if (!t_busy && FirstCheck((1ull << 40) | f))
+        Log("game asks CheckFormatSupport(format %d): hr 0x%08lx, support 0x%08x", static_cast<int>(f),
+            static_cast<unsigned long>(hr), out ? *out : 0u);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_CheckMultisampleQualityLevels(ID3D11Device* d, DXGI_FORMAT f, UINT n, UINT* out) {
+    const HRESULT hr = Orig<CheckMsFn>(d, 30)(d, f, n, out);
+    if (!t_busy && FirstCheck((2ull << 40) | (static_cast<uint64_t>(n) << 16) | f))
+        Log("game asks CheckMultisampleQualityLevels(format %d, %u samples): hr 0x%08lx, levels %u", static_cast<int>(f), n,
+            static_cast<unsigned long>(hr), out ? *out : 0u);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_CheckFeatureSupport(ID3D11Device* d, D3D11_FEATURE f, void* data, UINT size) {
+    const HRESULT hr = Orig<CheckFeatureFn>(d, 33)(d, f, data, size);
+    if (!t_busy && FirstCheck((3ull << 40) | f)) {
+        uint32_t v[4] = {};
+        if (data && SUCCEEDED(hr)) memcpy(v, data, std::min<UINT>(size, sizeof(v)));
+        Log("game asks CheckFeatureSupport(%d): hr 0x%08lx, data %08x %08x %08x %08x", static_cast<int>(f),
+            static_cast<unsigned long>(hr), v[0], v[1], v[2], v[3]);
+    }
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE H_CreateSamplerState(ID3D11Device* d, const D3D11_SAMPLER_DESC* desc, ID3D11SamplerState** out) {
     Count(C_CreateSampler);
     const HRESULT hr = Orig<CreateSamplerFn>(d, kCreateSamplerState)(d, desc, out);
@@ -1537,8 +1584,11 @@ void PollPad() {
         if (!seen[i]) seen[i] = true, Log("controller %lu connected (XInput)", static_cast<unsigned long>(i));
         static WORD last[4];
         static int changes = 0;
-        if (s.buttons != last[i] && changes < 40) {
+        static int stickChanges = 0;
+        const bool sticks = ((s.buttons ^ last[i]) & 0x00C0) != 0;
+        if (s.buttons != last[i] && (changes < 40 || (sticks && stickChanges < 200))) {
             ++changes;
+            if (sticks) ++stickChanges;
             Log("controller %lu buttons 0x%04x", static_cast<unsigned long>(i), s.buttons);
         }
         last[i] = s.buttons;
@@ -1682,7 +1732,10 @@ void OnDevice(ID3D11Device* dev) {
           {kCreateSamplerState, (void*)H_CreateSamplerState},
           {kCreateDeferredContext, (void*)H_CreateDeferredContext},
           {kCreateDeferredContext1, (void*)H_CreateDeferredContext1},
-          {18, (void*)H_CreateComputeShader}},
+          {18, (void*)H_CreateComputeShader},
+          {29, (void*)H_CheckFormatSupport},
+          {30, (void*)H_CheckMultisampleQualityLevels},
+          {33, (void*)H_CheckFeatureSupport}},
          "D3D11 device");
     ID3D11DeviceContext* imm = nullptr;
     dev->GetImmediateContext(&imm);
@@ -1801,7 +1854,7 @@ DWORD WINAPI Heartbeat(LPVOID) {
         PollSettings();
         const DWORD t = GetTickCount() - start;
         if (t < next) continue;
-        next = t < 30000 ? next + 5000 : t < 120000 ? next + 30000 : next + 120000;
+        next = t < 30000 ? next + 5000 : next + 10000;
         std::string line;
         char buf[64];
         for (int i = 0; i < C_Count; ++i) {

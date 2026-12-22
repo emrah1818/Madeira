@@ -37,7 +37,7 @@
 #include "rcas_cs.h"
 #include "copy_cs.h"
 
-#define DU_VERSION "0.1.8"
+#define DU_VERSION "0.1.9"
 
 // ---------------------------------------------------------------- DXMT's private interface
 // (dxmt/src/d3d11/d3d11_interfaces.hpp)
@@ -132,7 +132,7 @@ struct Settings {
     bool biasMask = true;
     bool textureDetail = true;
     bool padToggle = true;
-    int videoMemoryMB = 4096;  // reported to the game; 0 keeps what DXMT says
+    int videoMemoryMB = 0;  // reported to the game; 0 keeps what DXMT says
 } g_cfg;
 
 std::wstring IniPath() { return g_exeDir + L"DigimonUpscale.ini"; }
@@ -161,9 +161,9 @@ void WriteDefaultIni() {
               "BiasMask=1\n"
               "; L3 + R3 steps through Off, the modes and back\n"
               "PadToggle=1\n"
-              "; Video memory (MB) the game is told about. DXMT says 1024, and the game then\n"
-              "; skips its TAA, which this mod needs. 0 = leave it as DXMT says.\n"
-              "VideoMemoryMB=4096\n",
+              "; Video memory (MB) the game is told about; 0 = as DXMT says (1024). Raising it\n"
+              "; did not bring the game's TAA back on the iPad.\n"
+              "VideoMemoryMB=0\n",
               f);
         fclose(f);
     }
@@ -185,7 +185,7 @@ void LoadSettings() {
     g_cfg.textureDetail = IniInt(L"TextureDetail", 1) != 0;
     g_cfg.biasMask = IniInt(L"BiasMask", 1) != 0;
     g_cfg.padToggle = IniInt(L"PadToggle", 1) != 0;
-    g_cfg.videoMemoryMB = IniInt(L"VideoMemoryMB", 4096);
+    g_cfg.videoMemoryMB = IniInt(L"VideoMemoryMB", 0);
     if (g_cfg.mode < 0 || g_cfg.mode >= kModeCount) g_cfg.mode = 1;
     if (!(g_cfg.sharpness >= 0.0f && g_cfg.sharpness <= 1.0f)) g_cfg.sharpness = 0.0f;
     Log("settings: %s, mode %s, sharpness %.2f, jitter %d (flip %d/%d), texture detail %d, bias mask %d, pad %d",
@@ -1769,7 +1769,10 @@ HRESULT STDMETHODCALLTYPE H_AdQueryVmi(IDXGIAdapter3* a, UINT node, DXGI_MEMORY_
     return hr;
 }
 void HookAdapter(void* a) {
-    if (!a) return;
+    // The game enumerates adapters every frame: hook only a few, and only when asked to.
+    static std::atomic<int> hooked{0};
+    if (!a || g_cfg.videoMemoryMB <= 0 || hooked.load() >= 4) return;
+    ++hooked;
     IDXGIAdapter3* a3 = nullptr;
     const bool v3 = SUCCEEDED(static_cast<IUnknown*>(a)->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&a3))) && a3 == a;
     if (a3) a3->Release();

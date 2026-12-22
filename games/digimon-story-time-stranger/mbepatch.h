@@ -283,7 +283,7 @@ static int th_price(int id, int own)
 static void th_add(struct th_items *t, int id, int own, int noquest, int nocards)
 {
     if (id <= 0 || id >= 100000 || t->n >= TH_MAXITEMS) return;
-    if (id == 806) return;   /* Public Safety Suit: paid DLC 7 (dlc_info.mbe), not sold here */
+    if (id == 805 || id == 806 || (id >= 824 && id <= 827)) return;   /* DLC costumes (dlc_info.mbe), not sold here */
     if ((noquest && th_quest(id)) || (nocards && th_card(id))) return;
     t->price[t->n] = th_price(id, own);
     t->id[t->n++] = id;

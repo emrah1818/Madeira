@@ -4,7 +4,7 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
 
 ## Was hier drin ist
 
-`dinput8.dll` ist eine Proxy-DLL. Das Spiel lädt sie aus seinem eigenen Ordner, und sie reicht alles an die echte `dinput8.dll` von Windows weiter. Beim Start macht sie drei Dinge:
+`dinput8.dll` ist eine Proxy-DLL. Das Spiel lädt sie aus seinem eigenen Ordner, und sie reicht alles an die echte `dinput8.dll` von Windows weiter. Beim Start macht sie vier Dinge:
 
 1. **Speicher-Anzeige.** Das Spiel prüft beim Start den Arbeitsspeicher und bricht auf dem 8-GB-iPad mit *„Insufficient memory or disk space“* ab. Die DLL meldet ihm deshalb mindestens 16 GB RAM, davon 8 GB frei. Das sind nur die Zahlen, die das Spiel liest, mehr echten Speicher gibt es dadurch nicht.
 2. **Seitenverhältnis-Fix ohne Balken.** Das ist eine Umsetzung des *DSTS-ResPatcher 1.3*, nur im Speicher statt in der EXE. Die EXE bleibt also unverändert, und ein Steam-Update oder „Dateien prüfen“ macht den Fix nicht kaputt, solange sich der Spielcode nicht ändert.
@@ -19,6 +19,10 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
    - Lässt sich die Rezept-Tabelle nicht ändern, verkaufen die beiden die Eier mit den Original-Rezepten (mit Materialien, ohne Ei der Güte).
    - Nach einem Spiel-Update, das diese Stellen oder die Tabellen ändert, lässt die DLL die Shops so, wie sie sind (Hinweis im Log).
    - Ausschalten: eine leere Datei `shopmod-off.txt` neben die `dinput8.dll` legen. Gekaufte Eier bleiben im Spielstand. Mehr Log-Ausgabe: `shopmod-debug.txt`.
+4. **Alle Items im Zwischentheater-Shop** (Listen 91–96): jedes Item aus `item.mbe` für 1 Bit, ohne Story-Sperren und Kauflimit. Im Spiel noch nicht getestet.
+   - Quest-Items besser nicht mitten in der Story kaufen. Ausblenden: leere Datei `theater-ohne-questitems.txt` neben der DLL; Karten ausblenden: `theater-ohne-karten.txt`.
+
+`pc/dinput8.dll` ist die PC-Version: nur die Shops (3 und 4), ohne Speicher-Anzeige und Seitenverhältnis-Fix.
 
 In `memhack-log.txt` im Spielordner steht, was gegriffen hat:
 ```

@@ -229,8 +229,11 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD why, LPVOID res)
         lstrcatW(sys, L"\\dinput8.dll");
         real = LoadLibraryW(sys);
         hlog("[memhack] loaded; real dinput8 %s\r\n", real ? "found" : "NOT found");
+#ifndef PC_BUILD
         respatch(GetModuleHandleW(NULL));
+#endif
         shopmod_install(GetModuleHandleW(NULL));
+#ifndef PC_BUILD   /* the PC version has only the shops: no memory numbers, no aspect fix */
         real_GMSEx = (void *)GetProcAddress(k32, "GlobalMemoryStatusEx");
         real_GMS = (void *)GetProcAddress(k32, "GlobalMemoryStatus");
         real_GPISM = (void *)GetProcAddress(k32, "GetPhysicallyInstalledSystemMemory");
@@ -249,6 +252,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD why, LPVOID res)
             }
         }
         else patch_module(GetModuleHandleW(NULL));
+#endif
     }
     return TRUE;
 }

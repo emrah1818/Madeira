@@ -31,11 +31,12 @@ for order, mode in (('normal', 'own'), ('lineup-first', 'own'), ('normal', 'vani
     o, n = orig['shop_lineup'], new['shop_lineup']
     nadd = 32 if mode == 'own' else 30
     check(len(n) == len(o) + nadd, f'[{tag}] {nadd} lineup rows added')
-    same = all(a == b or (a[1] == '1000' and a[:8] == b[:8] and b[8] == '') for a, b in zip(o, n))
-    check(same, f'[{tag}] old lineup rows kept, only Zudomon flags cleared')
+    theater = lambda r: 91 <= int(r[1]) <= 96     # price 1 bit, no flags; new rows: run-theater-test.py
+    same = all(a == b or (theater(a) and a[:6] + ['1', a[7], ''] == b[:9]) or (a[1] == '1000' and a[:8] == b[:8] and b[8] == '') for a, b in zip(o, n))
+    check(same, f'[{tag}] old lineup rows kept, only Zudomon and theater rows changed')
     check(sum(1 for a in o if a[1] == '1000' and a[8]) == 56 and not any(b[8] for b in n if b[1] == '1000'),
           f'[{tag}] all 56 Zudomon flags gone')
-    check(sum(1 for b in n if b[8]) == sum(1 for a in o if a[8] and a[1] != '1000'), f'[{tag}] flag count of other shops unchanged')
+    check(sum(1 for b in n if b[8]) == sum(1 for a in o if a[8] and a[1] != '1000' and not theater(a)), f'[{tag}] flag count of other shops unchanged')
     if mode == 'own':
         want = [[str(g * 100000 + 99000 + i), str(g), '', str(9901 + i), '', '-1', '-1', '-1'] for g in (1000, 1001) for i in range(16)]
     else:

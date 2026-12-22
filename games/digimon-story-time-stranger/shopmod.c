@@ -41,6 +41,8 @@ static struct sm_entry sm_cache[SM_NCACHE];
 static int sm_ncache;
 static struct mb_file sm_file;
 static struct mb_job sm_job;
+static struct th_items sm_items;
+static int sm_noquest, sm_nocards;   /* theater-ohne-questitems.txt, theater-ohne-karten.txt */
 
 static void *sm_alloc(mb_size n) { return HeapAlloc(GetProcessHeap(), 0, (SIZE_T)n); }
 static void sm_free(void *p) { HeapFree(GetProcessHeap(), 0, p); }
@@ -48,6 +50,23 @@ static void sm_free(void *p) { HeapFree(GetProcessHeap(), 0, p); }
 /* the unpacked table `name` (e.g. "data\shop.mbe") from archive `arch` (e.g.
  * "patch") on disk, or 0. want: the size the game reported, or 0 for any. */
 static mb_u8 *sm_load(const char *arch, const char *name, mb_size want, mb_size *len, char *from, int fromlen);
+
+/* all item IDs, from the game's item.mbe (same archive, patch, app_0) or item_ids.h */
+static void sm_get_items(const char *arch, const char **src)
+{
+    const char *a[3]; int i; mb_size len; char from[160]; mb_u8 *d;
+    a[0] = arch; a[1] = "patch"; a[2] = "app_0";
+    for (i = 0; i < 3; i++)
+    {
+        int ok;
+        if (!(d = sm_load(a[i], "data\\item.mbe", 0, &len, from, sizeof(from)))) continue;
+        ok = mb_parse(&sm_file, d, len) && th_collect(&sm_file, &sm_items, sm_noquest, sm_nocards);
+        sm_free(d);
+        if (ok) { *src = "item.mbe"; return; }
+    }
+    th_collect(0, &sm_items, sm_noquest, sm_nocards);
+    *src = "built-in list";
+}
 
 static char sm_lower(char c) { return (c >= 'A' && c <= 'Z') ? c + 32 : (c == '/' ? '\\' : c); }
 
@@ -149,7 +168,14 @@ static struct sm_entry *sm_get(const char *path, int which, mb_size want)
             return NULL;
         }
         e->orig_size = olen;
-        if (!mb_parse(&sm_file, orig, olen) || !zd_prepare(&sm_file, which, own, &sm_job) ||
+        if (which == 1)
+        {
+            const char *src;
+            sm_get_items(arch, &src);
+            SM_LOG("[shopmod] theater: %u items (%s)%s%s\r\n", sm_items.n, src,
+                   sm_noquest ? ", without quest items" : "", sm_nocards ? ", without cards" : "");
+        }
+        if (!mb_parse(&sm_file, orig, olen) || !zd_prepare(&sm_file, which, own, &sm_items, &sm_job) ||
             !mb_rebuild(&sm_file, &sm_job, NULL, &outlen) || !(out = sm_alloc(outlen + 8)))
         {
             SM_LOG("[shopmod] %s: table not as expected - left alone\r\n", path);
@@ -164,7 +190,7 @@ static struct sm_entry *sm_get(const char *path, int which, mb_size want)
         }
         sm_free(orig);
         e->data = out; e->len = outlen; e->state = 1;
-        SM_LOG("[shopmod] %s: read from %s, %u -> %u bytes, %u rows added, %u Zudomon story locks removed%s\r\n",
+        SM_LOG("[shopmod] %s: read from %s, %u -> %u bytes, %u rows added, %u story locks removed%s\r\n",
                path, from, (unsigned)olen, (unsigned)outlen, sm_job.nadd, sm_job.cleared,
                which == 1 ? (own ? ", own recipes (no materials)" : ", game recipes (with materials)") : "");
     }
@@ -382,6 +408,10 @@ static void shopmod_install(HMODULE exe)
         SM_LOG("[shopmod] shopmod-off.txt found - Zudomon shop left as it is\r\n");
         return;
     }
+    if (p) lstrcpyW(p + 1, L"theater-ohne-questitems.txt");
+    sm_noquest = GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES;
+    if (p) lstrcpyW(p + 1, L"theater-ohne-karten.txt");
+    sm_nocards = GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES;
     rd = sm_scan(base, p_read, 13, &nrd);
     for (i = 0; i < 2 && !sz; i++) sz = sm_scan(base, p_size[i], 31, &nsz);
     if (!rd || !sz)

@@ -353,7 +353,7 @@ static int th_plan(struct mb_file *f, struct mb_sheet *sh, const struct th_items
     struct mb_sheet *ps = mb_find(f, "shop_parameter");
     mb_u32 r, i, found = 0, donor = 0;
     if (!ps || ps->ncols < 3 || ps->types[0] != MB_INT || ps->types[2] != MB_INT || sh->nrows > MB_MAXROWS) return 0;
-    for (r = 0; r < ps->nrows; r++) if (th_is(mb_int(f, ps, r, 0)) && mb_int(f, ps, r, 2) == mb_int(f, ps, r, 0)) found++;
+    for (r = 0; r < ps->nrows; r++) if (th_is(mb_int(f, ps, r, 0)) && (mb_int(f, ps, r, 2) == mb_int(f, ps, r, 0) || mb_int(f, ps, r, 2) == TH_LAST)) found++;
     if (found != TH_LAST - TH_FIRST + 1) return 0;
     for (r = 0; r < sh->nrows; r++) job->plan[r] = 0;
     for (i = 0; i < t->n; i++)

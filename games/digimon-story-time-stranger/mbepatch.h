@@ -21,7 +21,7 @@
  *                             (Digi-Eggs, Spirits, Omni Blade) for 10000 bits
  *                             each, without materials.
  *   shop.mbe / shop_lineup:   groups 91-96 (In-Between Theater) sell every item
- *                             for its normal price, without story flags.
+ *                             for 1/100 of its price, without story flags.
  * Rows whose ID is already there are not added again. If a table does not look
  * as expected, the file is left as it is. */
 
@@ -165,6 +165,7 @@ static int mb_int(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row
     return (int)mb_rd(f->d + sh->rows_pos + (mb_size)row * sh->stride + sh->col_ofs[col]);
 }
 
+struct th_items;
 /* one patch job: rows to add to one sheet, and string cells to clear */
 struct mb_job {
     struct mb_sheet *sheet;
@@ -172,8 +173,10 @@ struct mb_job {
     int add[MB_MAXADD][32];        /* int columns only */
     mb_u32 addcols;                /* how many leading columns add[][] fills */
     int (*clear)(const struct mb_file *, const struct mb_sheet *, mb_u32 row, mb_u32 col);
+    const struct th_items *items;  /* prices for the theater rows that are already there, or 0 */
     mb_u32 cleared;
 };
+static void th_edit(const struct mb_file *f, const struct mb_job *job, mb_u32 row, mb_u8 *out);
 
 /* Builds the patched file into out (size returned via outlen). out may be 0 to
  * get the size only. Returns 1 on success. */
@@ -188,6 +191,8 @@ static int mb_rebuild(const struct mb_file *f, struct mb_job *job, mb_u8 *out, m
     {
         mb_cpy(out, f->d, ins);
         mb_wr(out + sh->rowcount_pos, sh->nrows + job->nadd);
+        if (job->items)
+            for (i = 0; i < sh->nrows; i++) th_edit(f, job, i, out + sh->rows_pos + (mb_size)i * sh->stride);
         for (i = 0; i < job->nadd; i++)
         {
             mb_u8 *row = out + ins + (mb_size)i * sh->stride; mb_u32 c;
@@ -258,9 +263,10 @@ static const int zd_vanilla[ZD_ITEMS] = { 103, 104, 105, 106, 107, 108, 109, 110
  * t30npc.lua opens shop 96 after the first clear and 91..95 before it, by story
  * progress; shop number = lineup group. Every item of item.mbe is added to each
  * of them, story flags go. Lineup column 6 is the price instead of the item's
- * own (-1 = the item's; shops 141 and 160-164 use it): only set for items without a price. */
+ * own (-1 = the item's; shops 141 and 160-164 use it): set to 1/TH_DIV of the normal price in every row. */
 #define TH_FIRST 91
 #define TH_LAST 96
+#define TH_DIV 100
 #define TH_MAXITEMS 1984
 struct th_items { mb_u32 n; int id[TH_MAXITEMS]; int price[TH_MAXITEMS]; };   /* price: lineup column 6 */
 
@@ -271,13 +277,15 @@ static int th_is(int group) { return group >= TH_FIRST && group <= TH_LAST; }
 static int th_quest(int id) { return id >= 721 && id <= 800 && id != 732 && id != 733; }
 static int th_card(int id) { return id >= 10001 && id <= 10999; }
 
-/* own: the item's price in item.mbe, 0 = not known (built-in list) */
+/* theater price: the normal price without its last two zeros, rounded, at least 1 bit.
+ * own: the item's price in item.mbe; if that is not above 0, the one in item_ids.h */
 static int th_price(int id, int own)
 {
     mb_u32 i;
-    if (own > 0) return -1;
-    for (i = 0; i < sizeof(th_noprice) / sizeof(th_noprice[0]); i++) if (th_noprice[i][0] == id) return th_noprice[i][1];
-    return own ? 500 : -1;
+    for (i = 0; own <= 0 && i < sizeof(th_known) / sizeof(th_known[0]); i++) if (th_known[i][0] == id) own = th_known[i][1];
+    if (own <= 0) own = 500;
+    own = own / TH_DIV + (own % TH_DIV >= TH_DIV / 2);
+    return own > 0 ? own : 1;
 }
 
 static void th_add(struct th_items *t, int id, int own, int noquest, int nocards)
@@ -292,18 +300,26 @@ static void th_add(struct th_items *t, int id, int own, int noquest, int nocards
 /* item IDs from a parsed item.mbe, or from item_ids.h if f is 0; 1 = ok */
 static int th_collect(struct mb_file *f, struct th_items *t, int noquest, int nocards)
 {
-    mb_u32 i; int k;
+    mb_u32 i;
     t->n = 0;
     if (f)
     {
         struct mb_sheet *sh = mb_find(f, "item_parameter");
         if (!sh || sh->ncols < 10 || sh->types[0] != MB_INT || sh->types[9] != MB_INT) return 0;
-        for (i = 0; i < sh->nrows; i++) th_add(t, mb_int(f, sh, i, 0), mb_int(f, sh, i, 9) > 0 ? 1 : -1, noquest, nocards);
+        for (i = 0; i < sh->nrows; i++) th_add(t, mb_int(f, sh, i, 0), mb_int(f, sh, i, 9), noquest, nocards);
     }
     else
         for (i = 0; i < sizeof(th_known) / sizeof(th_known[0]); i++)
-            for (k = th_known[i][0]; k <= th_known[i][1]; k++) th_add(t, k, 0, noquest, nocards);
+            th_add(t, th_known[i][0], th_known[i][1], noquest, nocards);
     return t->n > 0;
+}
+
+static void th_edit(const struct mb_file *f, const struct mb_job *job, mb_u32 row, mb_u8 *out)
+{
+    const struct mb_sheet *sh = job->sheet; const struct th_items *t = job->items;
+    mb_u32 i; int item = mb_int(f, sh, row, 3);
+    if (!th_is(mb_int(f, sh, row, 1))) return;
+    for (i = 0; i < t->n; i++) if (t->id[i] == item) { mb_wr(out + sh->col_ofs[6], t->price[i]); return; }
 }
 
 static int zd_clear(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
@@ -334,13 +350,13 @@ static const mb_u32 zd_lineup_types[10] = { MB_INT, MB_INT, MB_EMPTY, MB_INT, MB
 static int zd_prepare(struct mb_file *f, int which, int own_recipes, const struct th_items *items, struct mb_job *job)
 {
     mb_u32 i, c, g;
-    job->nadd = 0; job->clear = 0; job->cleared = 0;
+    job->nadd = 0; job->clear = 0; job->items = 0; job->cleared = 0;
     if (which == 1)
     {
         struct mb_sheet *sh = mb_find(f, "shop_lineup");
         if (!sh || sh->ncols != 10) return 0;
         for (c = 0; c < 10; c++) if (sh->types[c] != zd_lineup_types[c]) return 0;
-        job->sheet = sh; job->addcols = 8; job->clear = zd_clear;
+        job->sheet = sh; job->addcols = 8; job->clear = zd_clear; job->items = items;
         for (g = 0; g < 2; g++)
             for (i = 0; i < ZD_ITEMS; i++)
             {

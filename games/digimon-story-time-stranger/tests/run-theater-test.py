@@ -19,11 +19,12 @@ for tag,extra,app in (('item in patch',1,0),('item in app_0',0,1),('built-in lis
     assert n['shop_parameter']==o['shop_parameter']
     th=lambda r:91<=int(r[1])<=96
     for x,y in zip(a,b):
-        if th(x): assert x[:8]==y[:8] and y[8]==''
+        if th(x): assert x[:6]==y[:6] and x[7]==y[7] and y[8]==''
         elif x[1]=='1000': assert x[:8]==y[:8] and y[8]==''
         else: assert x==y
     for g in range(91,97):
         s=[r[3] for r in b if r[1]==str(g)]; assert set(s)==items and len(s)==len(items),(g,len(s),len(items))
-        assert all(r[5]=='-1' and r[7]=='-1' and r[8]=='' and (r[6]=='-1' if price[r[3]]>0 else int(r[6])>=500) for r in b if r[1]==str(g))
+        assert all(r[5]=='-1' and r[7]=='-1' and r[8]=='' and (int(r[6])==max(1,(price[r[3]]+50)//100) if price[r[3]]>0 else int(r[6])>=5) for r in b if r[1]==str(g))
     assert len({r[0] for r in b})==len(b)
+    if tag=='item in patch': print({k:next(r[6] for r in b if r[1]=='96' and r[3]==k) for k in ('1','15','59','60','91','901','10001','22101')},{k:price[k] for k in ('1','15','59','60','91','901')})
     print('OK',len(a),'->',len(b),'rows;',len(items),'items in each theater shop')

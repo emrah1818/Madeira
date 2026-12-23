@@ -19,7 +19,7 @@ Getestet auf einem **iPad Air 11" (M3, 8 GB RAM), iPadOS 27.2.1**, Steam-Version
    - Lässt sich die Rezept-Tabelle nicht ändern, verkaufen die beiden die Eier mit den Original-Rezepten (mit Materialien, ohne Ei der Güte).
    - Nach einem Spiel-Update, das diese Stellen oder die Tabellen ändert, lässt die DLL die Shops so, wie sie sind (Hinweis im Log).
    - Ausschalten: eine leere Datei `shopmod-off.txt` neben die `dinput8.dll` legen. Gekaufte Eier bleiben im Spielstand. Mehr Log-Ausgabe: `shopmod-debug.txt`.
-4. **Alle Items im Zwischentheater-Shop** (Listen 91–96): jedes Item aus `item.mbe` außer den DLC-Kostümen zum normalen Preis (Karten: Preis ihres Rezepts; andere Items ohne Preis im Spiel: 500 bis 5.000 Bits), ohne Story-Sperren und Kauflimit. Im Spiel noch nicht getestet.
+4. **Alle Items im Zwischentheater-Shop** (Listen 91–96): jedes Item aus `item.mbe` außer den DLC-Kostümen für ein Hundertstel des normalen Preises (20.000 → 200; mindestens 1 Bit), ohne Story-Sperren und Kauflimit. Läuft im Spiel (PC).
    - Quest-Items besser nicht mitten in der Story kaufen. Ausblenden: leere Datei `theater-ohne-questitems.txt` neben der DLL; Karten ausblenden: `theater-ohne-karten.txt`.
 
 `pc/dinput8.dll` ist die PC-Version: nur die Shops (3 und 4), ohne Speicher-Anzeige und Seitenverhältnis-Fix.

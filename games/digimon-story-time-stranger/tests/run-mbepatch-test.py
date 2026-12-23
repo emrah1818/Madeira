@@ -27,12 +27,12 @@ for order, mode in (('normal', 'own'), ('lineup-first', 'own'), ('normal', 'vani
     orig = mbe.read(src)
     print(subprocess.run([exe, 'shop', src, dst, mode], capture_output=True, text=True).stdout.strip())
     new = mbe.read(dst)
-    check(new['shop_parameter'] == orig['shop_parameter'], f'[{tag}] shop_parameter unchanged (strings included)')
+    check([r[:2] + r[3:] for r in new['shop_parameter']] == [r[:2] + r[3:] for r in orig['shop_parameter']], f'[{tag}] shop_parameter unchanged (strings included)')
     o, n = orig['shop_lineup'], new['shop_lineup']
     nadd = 32 if mode == 'own' else 30
     check(len(n) == len(o) + nadd, f'[{tag}] {nadd} lineup rows added')
     theater = lambda r: 91 <= int(r[1]) <= 96     # no flags; new rows: run-theater-test.py
-    same = all(a == b or (theater(a) and a[:8] + [''] == b[:9]) or (a[1] == '1000' and a[:8] == b[:8] and b[8] == '') for a, b in zip(o, n))
+    same = all(a == b or (theater(a) and a[0] == b[0] and b[8] == '') or (a[1] == '1000' and a[:8] == b[:8] and b[8] == '') for a, b in zip(o, n))
     check(same, f'[{tag}] old lineup rows kept, only Zudomon and theater rows changed')
     check(sum(1 for a in o if a[1] == '1000' and a[8]) == 56 and not any(b[8] for b in n if b[1] == '1000'),
           f'[{tag}] all 56 Zudomon flags gone')

@@ -20,7 +20,7 @@
  *   develop.mbe / develop_item: 16 recipes 9901-9916 that make items 901-916
  *                             (Digi-Eggs, Spirits, Omni Blade) for 10000 bits
  *                             each, without materials.
- *   shop.mbe / shop_lineup:   groups 91-96 (In-Between Theater) sell every item
+ *   shop.mbe / shop_lineup:   the In-Between Theater (shops 91-96) sells every item
  *                             for 1/100 of its price, without story flags.
  * Rows whose ID is already there are not added again. If a table does not look
  * as expected, the file is left as it is. */
@@ -34,7 +34,8 @@ enum { MB_INTARR = 0, MB_UNK1 = 1, MB_INT = 2, MB_SHORT = 3, MB_BYTE = 4, MB_FLO
 
 #define MB_MAXSHEETS 16
 #define MB_MAXCOLS 128
-#define MB_MAXADD 12288
+#define MB_MAXADD 1536
+#define MB_MAXROWS 8192
 
 struct mb_sheet {
     const char *name; mb_u32 name_len;
@@ -174,9 +175,12 @@ struct mb_job {
     mb_u32 addcols;                /* how many leading columns add[][] fills */
     int (*clear)(const struct mb_file *, const struct mb_sheet *, mb_u32 row, mb_u32 col);
     const struct th_items *items;  /* prices for the theater rows that are already there, or 0 */
+    struct mb_sheet *params;       /* shop_parameter: theater shops -> group TH_LAST, or 0 */
+    unsigned short plan[MB_MAXROWS];   /* per old row: 1 + index in items, 0 = leave it */
     mb_u32 cleared;
 };
 static void th_edit(const struct mb_file *f, const struct mb_job *job, mb_u32 row, mb_u8 *out);
+static void th_params(const struct mb_file *f, const struct mb_sheet *ps, mb_u8 *out);
 
 /* Builds the patched file into out (size returned via outlen). out may be 0 to
  * get the size only. Returns 1 on success. */
@@ -204,6 +208,7 @@ static int mb_rebuild(const struct mb_file *f, struct mb_job *job, mb_u8 *out, m
             }
         }
         mb_cpy(out + ins + delta, f->d + ins, f->chnk_pos + 8 - ins);
+        if (job->params) th_params(f, job->params, out + (job->params->rows_pos >= ins ? delta : 0));
     }
     /* CHNK items: shift offsets behind the insertion point, drop cleared cells */
     p = f->chnk_pos + 8; o = f->chnk_pos + delta + 8;
@@ -261,8 +266,7 @@ static const int zd_vanilla[ZD_ITEMS] = { 103, 104, 105, 106, 107, 108, 109, 110
 
 /* ---- the In-Between Theater shop ----
  * t30npc.lua opens shop 96 after the first clear and 91..95 before it, by story
- * progress; shop number = lineup group. Every item of item.mbe is added to each
- * of them, story flags go. Lineup column 6 is the price instead of the item's
+ * progress; shop number = lineup group. All six get group 96 with every item, story flags go. Lineup column 6 is the price instead of the item's
  * own (-1 = the item's; shops 141 and 160-164 use it): set to 1/TH_DIV of the normal price in every row. */
 #define TH_FIRST 91
 #define TH_LAST 96
@@ -314,18 +318,23 @@ static int th_collect(struct mb_file *f, struct th_items *t, int noquest, int no
     return t->n > 0;
 }
 
-static void th_edit(const struct mb_file *f, const struct mb_job *job, mb_u32 row, mb_u8 *out)
+static void th_params(const struct mb_file *f, const struct mb_sheet *ps, mb_u8 *out)
 {
-    const struct mb_sheet *sh = job->sheet; const struct th_items *t = job->items;
-    mb_u32 i; int item = mb_int(f, sh, row, 3);
-    if (!th_is(mb_int(f, sh, row, 1))) return;
-    for (i = 0; i < t->n; i++) if (t->id[i] == item) { mb_wr(out + sh->col_ofs[6], t->price[i]); return; }
+    mb_u32 r;
+    for (r = 0; r < ps->nrows; r++)
+        if (th_is(mb_int(f, ps, r, 0))) mb_wr(out + ps->rows_pos + (mb_size)r * ps->stride + ps->col_ofs[2], TH_LAST);
 }
 
-static int zd_clear(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
+/* rows of the table as it goes out: group, item and price of the theater rows */
+static void th_edit(const struct mb_file *f, const struct mb_job *job, mb_u32 row, mb_u8 *out)
 {
-    int g = mb_int(f, sh, row, 1);
-    return col == 8 && (g == ZD_GROUP || th_is(g));
+    const struct mb_sheet *sh = job->sheet; int k = job->plan[row];
+    if (!k) return;
+    mb_wr(out + sh->col_ofs[1], TH_LAST);
+    mb_wr(out + sh->col_ofs[3], job->items->id[k - 1]);
+    mb_wr(out + sh->col_ofs[5], (mb_u32)-1);
+    mb_wr(out + sh->col_ofs[6], job->items->price[k - 1]);
+    mb_wr(out + sh->col_ofs[7], (mb_u32)-1);
 }
 
 static int zd_has_id(const struct mb_file *f, const struct mb_sheet *sh, int id)
@@ -333,6 +342,44 @@ static int zd_has_id(const struct mb_file *f, const struct mb_sheet *sh, int id)
     mb_u32 r;
     for (r = 0; r < sh->nrows; r++) if (mb_int(f, sh, r, 0) == id) return 1;
     return 0;
+}
+
+/* All six theater shops get lineup group 96. Its missing items go into the rows
+ * of groups 91-95, which are free then (they keep their IDs), so the table grows
+ * only by what does not fit there: thousands of extra rows are suspected of
+ * crashing the game when it saves. */
+static int th_plan(struct mb_file *f, struct mb_sheet *sh, const struct th_items *t, struct mb_job *job)
+{
+    struct mb_sheet *ps = mb_find(f, "shop_parameter");
+    mb_u32 r, i, found = 0, donor = 0;
+    if (!ps || ps->ncols < 3 || ps->types[0] != MB_INT || ps->types[2] != MB_INT || sh->nrows > MB_MAXROWS) return 0;
+    for (r = 0; r < ps->nrows; r++) if (th_is(mb_int(f, ps, r, 0)) && mb_int(f, ps, r, 2) == mb_int(f, ps, r, 0)) found++;
+    if (found != TH_LAST - TH_FIRST + 1) return 0;
+    for (r = 0; r < sh->nrows; r++) job->plan[r] = 0;
+    for (i = 0; i < t->n; i++)
+    {
+        for (r = 0; r < sh->nrows; r++)
+            if (mb_int(f, sh, r, 1) == TH_LAST && mb_int(f, sh, r, 3) == t->id[i]) { job->plan[r] = i + 1; break; }
+        if (r < sh->nrows) continue;
+        while (donor < sh->nrows && !(th_is(mb_int(f, sh, donor, 1)) && mb_int(f, sh, donor, 1) != TH_LAST)) donor++;
+        if (donor < sh->nrows) { job->plan[donor++] = i + 1; continue; }
+        {
+            int *a = job->add[job->nadd], id = TH_LAST * 100000 + t->id[i];     /* the game's own ID scheme */
+            if (job->nadd >= MB_MAXADD) return 0;
+            if (zd_has_id(f, sh, id)) continue;
+            a[0] = id; a[1] = TH_LAST; a[2] = 0; a[3] = t->id[i];
+            a[4] = 0; a[5] = -1; a[6] = t->price[i]; a[7] = -1;
+            job->nadd++;
+        }
+    }
+    job->params = ps; job->items = t;
+    return 1;
+}
+
+static int zd_clear(const struct mb_file *f, const struct mb_sheet *sh, mb_u32 row, mb_u32 col)
+{
+    int g = mb_int(f, sh, row, 1);
+    return col == 8 && (g == ZD_GROUP || th_is(g));
 }
 
 /* is there already a lineup row of this group for this recipe? */
@@ -350,13 +397,13 @@ static const mb_u32 zd_lineup_types[10] = { MB_INT, MB_INT, MB_EMPTY, MB_INT, MB
 static int zd_prepare(struct mb_file *f, int which, int own_recipes, const struct th_items *items, struct mb_job *job)
 {
     mb_u32 i, c, g;
-    job->nadd = 0; job->clear = 0; job->items = 0; job->cleared = 0;
+    job->nadd = 0; job->clear = 0; job->items = 0; job->params = 0; job->cleared = 0;
     if (which == 1)
     {
         struct mb_sheet *sh = mb_find(f, "shop_lineup");
         if (!sh || sh->ncols != 10) return 0;
         for (c = 0; c < 10; c++) if (sh->types[c] != zd_lineup_types[c]) return 0;
-        job->sheet = sh; job->addcols = 8; job->clear = zd_clear; job->items = items;
+        job->sheet = sh; job->addcols = 8; job->clear = zd_clear;
         for (g = 0; g < 2; g++)
             for (i = 0; i < ZD_ITEMS; i++)
             {
@@ -368,15 +415,7 @@ static int zd_prepare(struct mb_file *f, int which, int own_recipes, const struc
                 a[4] = 0; a[5] = -1; a[6] = -1; a[7] = -1;   /* col 5: purchase limit, -1 = no limit */
                 job->nadd++;
             }
-        for (g = TH_FIRST; g <= TH_LAST; g++)
-            for (i = 0; i < items->n && job->nadd < MB_MAXADD; i++)
-            {
-                int *a = job->add[job->nadd], id = (int)g * 100000 + items->id[i];   /* the game's own ID scheme */
-                if (zd_has_lineup(f, sh, (int)g, items->id[i]) || zd_has_id(f, sh, id)) continue;
-                a[0] = id; a[1] = (int)g; a[2] = 0; a[3] = items->id[i];
-                a[4] = 0; a[5] = -1; a[6] = items->price[i]; a[7] = -1;
-                job->nadd++;
-            }
+        if (!th_plan(f, sh, items, job)) return 0;
         return 1;
     }
     if (which == 2)

@@ -108,6 +108,9 @@ int main(int argc, char **argv)
     char out[512];
     if (argc < 4) return 2;
     archive = argv[1];
+#ifdef TEST_NOCARDS
+    sm_nocards = TEST_NOCARDS;
+#endif
     InitializeCriticalSection(&sm_lock);
     sm_read_orig = (sm_readfile_fn)sm_hook((unsigned char *)game_readfile, 13, (void *)sm_read_hook);
     sm_size_orig = (sm_getsize_fn)sm_hook((unsigned char *)game_getsize, 16, (void *)sm_size_hook);

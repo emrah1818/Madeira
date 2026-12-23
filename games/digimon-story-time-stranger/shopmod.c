@@ -42,7 +42,7 @@ static int sm_ncache;
 static struct mb_file sm_file;
 static struct mb_job sm_job;
 static struct th_items sm_items;
-static int sm_noquest, sm_nocards;   /* theater-ohne-questitems.txt, theater-ohne-karten.txt */
+static int sm_noquest, sm_nocards = 1;   /* theater-ohne-questitems.txt, theater-mit-karten.txt */
 
 static void *sm_alloc(mb_size n) { return HeapAlloc(GetProcessHeap(), 0, (SIZE_T)n); }
 static void sm_free(void *p) { HeapFree(GetProcessHeap(), 0, p); }
@@ -383,6 +383,25 @@ static void *sm_hook(unsigned char *fn, unsigned steal, void *hook)
 }
 
 #ifndef SHOPMOD_HOSTTEST
+#ifdef PC_BUILD
+/* crash log: where in the EXE it happened and the EXE addresses on the stack; changes nothing */
+static LONG CALLBACK sm_crash(EXCEPTION_POINTERS *x)
+{
+    static volatile LONG n;
+    unsigned long long b = (unsigned long long)GetModuleHandleW(NULL), e, ip = x->ContextRecord->Rip, *sp = (unsigned long long *)x->ContextRecord->Rsp;
+    DWORD c = x->ExceptionRecord->ExceptionCode; MEMORY_BASIC_INFORMATION m; int i, k = 0;
+    if ((c != 0xC0000005 && c != 0xC0000374 && c != 0xC0000409 && c != 0xC000001D && c != 0xC0000094) || InterlockedIncrement(&n) > 6) return EXCEPTION_CONTINUE_SEARCH;
+    e = b + ((IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew))->OptionalHeader.SizeOfImage;
+    SM_LOG("[crash] code %08x at %s+0x%x%08x, access %d of 0x%x%08x\r\n", (unsigned)c, ip >= b && ip < e ? "game" : "abs",
+           (unsigned)((ip >= b && ip < e ? ip - b : ip) >> 32), (unsigned)(ip >= b && ip < e ? ip - b : ip),
+           (int)x->ExceptionRecord->ExceptionInformation[0], (unsigned)(x->ExceptionRecord->ExceptionInformation[1] >> 32), (unsigned)x->ExceptionRecord->ExceptionInformation[1]);
+    if (c == 0xC0000005 && VirtualQuery(sp, &m, sizeof(m)) && m.State == MEM_COMMIT && !(m.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+        for (i = 0; i < 400 && k < 16 && (char *)(sp + i + 1) <= (char *)m.BaseAddress + m.RegionSize; i++)
+            if (sp[i] > b && sp[i] < e) { SM_LOG("[crash]   stack game+0x%x\r\n", (unsigned)(sp[i] - b)); k++; }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 static void shopmod_install(HMODULE exe)
 {
     /* MVGL.FileLoader scans.ini of DSTS.ModLoader; GetFileSize: current and older game version */
@@ -410,8 +429,8 @@ static void shopmod_install(HMODULE exe)
     }
     if (p) lstrcpyW(p + 1, L"theater-ohne-questitems.txt");
     sm_noquest = GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES;
-    if (p) lstrcpyW(p + 1, L"theater-ohne-karten.txt");
-    sm_nocards = GetFileAttributesW(off) != INVALID_FILE_ATTRIBUTES;
+    if (p) lstrcpyW(p + 1, L"theater-mit-karten.txt");
+    sm_nocards = GetFileAttributesW(off) == INVALID_FILE_ATTRIBUTES;
     rd = sm_scan(base, p_read, 13, &nrd);
     for (i = 0; i < 2 && !sz; i++) sz = sm_scan(base, p_size[i], 31, &nsz);
     if (!rd || !sz)
@@ -426,6 +445,9 @@ static void shopmod_install(HMODULE exe)
         SM_LOG("[shopmod] hook failed - shop mod off\r\n");
         return;
     }
+#ifdef PC_BUILD
+    AddVectoredExceptionHandler(0, sm_crash);
+#endif
     SM_LOG("[shopmod] on: ReadFile at +0x%x (%d hits), GetFileSize at +0x%x (%d hits)\r\n",
          (unsigned)(rd - base), nrd, (unsigned)(sz - base), nsz);
 }
